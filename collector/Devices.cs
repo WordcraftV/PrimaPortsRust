@@ -14,6 +14,7 @@ namespace PrimaPorts
         public int Problem;
         public long Address = -1;
         public bool InLocalMachine;
+        public bool LocalKnown;   // Windows a dit si le périphérique fait partie du PC
         public bool BtConnected;
         public long BtClassOfDevice;
         public int BtBattery = -1;
@@ -86,7 +87,9 @@ namespace PrimaPorts
                     d.Parent = Str(set, ref info, Parent, buf);
                     d.Problem = (int)Num(set, ref info, ProblemCode, buf, 0);
                     d.Address = Num(set, ref info, Address, buf, -1);
-                    d.InLocalMachine = Num(set, ref info, InLocalMachine, buf, 0) != 0;
+                    long local = Num(set, ref info, InLocalMachine, buf, -1);
+                    d.LocalKnown = local != -1;
+                    d.InLocalMachine = local > 0;
                     if (d.InstanceId.StartsWith("BTH", StringComparison.OrdinalIgnoreCase))
                     {
                         d.BtConnected = Num(set, ref info, BtConnected, buf, 0) != 0;

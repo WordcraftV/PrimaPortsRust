@@ -216,7 +216,10 @@ function notifyEvents({ snapshot, events }) {
   const p = core.settings;
   if (!p.notify) return;
   const advice = p.advice && p.notifyAdvice ? (snapshot.advice || []).filter(a => !p.dismissed.includes(a.key)) : [];
-  for (const e of events.filter(x => !p.muted.includes(x.id)).slice(0, 3)) {
+  // Station d'accueil branchée ou débranchée : une seule notification, pas une par appareil qu'elle porte
+  const docks = events.filter(x => x.category === 'dock');
+  const inDock = e => docks.some(k => k.id === e.dock && k.type === e.type);
+  for (const e of events.filter(x => !p.muted.includes(x.id) && !inDock(x)).slice(0, 3)) {
     const d = e.type === 'added' && snapshot.devices.find(x => x.id === e.id);
     const a = d && advice.find(x => x.deviceId === d.id || (x.kind === 'power' && x.portRef === d.portRef));
     const tip = a ? L.advice(a, snapshot) : null;

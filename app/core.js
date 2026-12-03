@@ -315,6 +315,7 @@ class Core extends EventEmitter {
       return {
         time: next.generatedAt, type, id: d.id, name: d.name, nameKey: d.nameKey, alias: d.alias, category: d.category, connection: d.connection,
         port: p ? { type: p.type, usb3: p.usb3, n: p.n } : d.portType ? { type: d.portType } : null,
+        ...(d.dock ? { dock: d.dock } : {}),
       };
     };
     return [

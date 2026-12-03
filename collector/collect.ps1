@@ -53,12 +53,20 @@ function Get-Descendants($Node, [int]$Depth = 3) {
 # ---------------------------------------------------------------- Prises USB physiques
 $lanes = @([PrimaPorts.UsbTopology]::Read())
 $laneIndex = @{}; foreach ($l in $lanes) { $laneIndex["$($l.HubInstanceId.ToUpper())|$($l.Port)"] = $l }
+# Contrôleur USB qui n'appartient pas au PC : celui d'une station Thunderbolt 3, relié en PCI Express.
+# Ses prises sont celles de la station, pas du PC.
+$extRoot = @{}
+foreach ($l in $lanes | Where-Object HubIsRoot) {
+    $h = $byId[$l.HubInstanceId.ToUpper()]
+    $ctrl = if ($h -and $h.Parent) { $byId[$h.Parent.ToUpper()] }
+    if ($ctrl -and $ctrl.LocalKnown -and -not $ctrl.InLocalMachine) { $extRoot[$l.HubInstanceId.ToUpper()] = $ctrl.InstanceId }
+}
 
 # Une prise physique = une voie USB 2 + ses voies USB 3 « compagnes » (deux pour l'USB-C réversible).
 $connectors = New-Object System.Collections.Generic.List[object]
 $laneToConnector = @{}
 $connLanes = @{}   # voies USB de chaque prise physique
-foreach ($hub in $lanes | Where-Object { $_.HubIsRoot -and $_.UserConnectable } | Group-Object HubInstanceId) {
+foreach ($hub in $lanes | Where-Object { $_.HubIsRoot -and $_.UserConnectable -and -not $extRoot.ContainsKey($_.HubInstanceId.ToUpper()) } | Group-Object HubInstanceId) {
     $groups = [ordered]@{}
     foreach ($l in $hub.Group | Where-Object { -not $_.PortSupportsUsb3 } | Sort-Object Port) { $groups["$($l.Port)"] = @($l) }
     foreach ($l in $hub.Group | Where-Object { $_.PortSupportsUsb3 } | Sort-Object Port) {
@@ -95,7 +103,12 @@ function Find-UsbAttachment([string]$InstanceId) {
             # Voies suivantes : celles des hubs traversés. Un hub alimenté séparément (écran, station…) fournit le courant.
             if (-not $own) { $own = $lane; $ownNode = $node.InstanceId } elseif ($lane.SelfPowered) { $selfHub = $true }
             # node : l'appareil USB lui-même (celui que Windows éjecte)
-            if ($lane.HubIsRoot) { return @{ lane = $own; node = $ownNode; root = $lane; connector = $laneToConnector["$parent|$($lane.Port)"]; hubs = $hubs; selfHub = $selfHub } }
+            if ($lane.HubIsRoot) {
+                # Station Thunderbolt : tout ce qui y est branché est externe, et alimenté par elle
+                $dock = $extRoot[$parent]
+                if ($dock) { $selfHub = $true }
+                return @{ lane = $own; node = $ownNode; root = $lane; connector = $laneToConnector["$parent|$($lane.Port)"]; hubs = $hubs; selfHub = $selfHub; dock = $dock }
+            }
             $hubs += $byId[$parent].Name
         }
         $node = $byId[$parent]
@@ -113,6 +126,7 @@ function Set-UsbInfo($Device, $Att) {
     }
     if ($Att.hubs.Count) { $Device.info.Add(@('via', (($Att.hubs | Where-Object { $_ }) -join ' → '))) }
     if ($Att.selfHub) { $Device.poweredByHub = $true }
+    if ($Att.dock) { $Device.dock = "DOCK:$($Att.dock)" }
     if ($l.Connected) {
         $Device.speedMbps = switch ([int]$l.Speed) { 0 { 1.5 } 1 { 12 } 2 { 480 } 3 { if ($l.SuperSpeedPlus) { 10000 } else { 5000 } } }
         # Vitesse dont l'appareil est capable, quand Windows la connaît (sert à repérer une prise, un câble ou un hub trop lent)
@@ -134,7 +148,7 @@ foreach ($r in $all) {
     if ($r.Service -match 'USBSTOR|UASPStor') { continue }   # traité avec les disques
     $att = Find-UsbAttachment $r.InstanceId
     # Intégré : déclaré comme tel par Windows, ou branché sur une voie interne (non accessible à l'utilisateur)
-    if ($r.InLocalMachine -or ($att -and -not $att.root.UserConnectable)) { continue }
+    if ($r.InLocalMachine -or ($att -and -not ($att.root.UserConnectable -or $att.dock))) { continue }
 
     $kids = @(Get-Descendants $r)
     $classes = @($kids | ForEach-Object { $_.Class }) + $r.Class
@@ -175,7 +189,7 @@ foreach ($r in $all) {
 # ---------------------------------------------------------------- Stockage USB (clés, disques externes)
 foreach ($disk in Get-CimInstance Win32_DiskDrive -Property DeviceID, PNPDeviceID, Model, Size, InterfaceType, MediaType, SerialNumber) {
     $att = Find-UsbAttachment $disk.PNPDeviceID
-    if (-not $att -or -not $att.root.UserConnectable) { continue }   # disques internes
+    if (-not $att -or -not ($att.root.UserConnectable -or $att.dock)) { continue }   # disques internes
     $d = Add-Device -Id $disk.PNPDeviceID -Category 'storage' -Name ($disk.Model -replace '\s+(USB|SCSI Disk) Device$', '') -Connection 'usb' -Info @(
         , @('capacity', [double]$disk.Size)
         , @('media', $(if ($disk.MediaType -match 'Removable') { 'removable' } elseif ($disk.MediaType -match 'External') { 'external' } else { 'fixed' }))
@@ -277,6 +291,17 @@ foreach ($a in $all) {
     $d.portType = 'jack'
 }
 
+# ---------------------------------------------------------------- Stations Thunderbolt 3 (contrôleur USB à part)
+$extControllers = @($extRoot.Values | Sort-Object -Unique)
+foreach ($c in $extControllers) {
+    $inner = $lanes | Where-Object { $_.Connected -and $extRoot[$_.HubInstanceId.ToUpper()] -eq $c } | Select-Object -First 1
+    $vid = if ($inner) { '{0:X4}' -f $inner.Vid }
+    $ctrlName = if ($byId[$c.ToUpper()]) { $byId[$c.ToUpper()].Name }
+    $d = Add-Device -Id "DOCK:$c" -Category 'dock' -Name '' -Connection 'thunderbolt' -Info @(, @('controller', $ctrlName))
+    $d.nameKey = 'dockTb'; $d.portType = 'thunderbolt'; $d.selfPowered = $true
+    if ($vid -and $VENDORS.ContainsKey($vid)) { $d.vendor = $VENDORS[$vid] }
+}
+
 # ---------------------------------------------------------------- Réseau filaire (câble branché)
 foreach ($n in Get-CimInstance -Namespace root/StandardCimv2 MSFT_NetAdapter -Filter 'ConnectorPresent=TRUE AND MediaConnectState=1' -Property Name, InterfaceDescription, PnPDeviceID, DeviceID, NdisPhysicalMedium, ReceiveLinkSpeed, PermanentAddress) {
     if ($n.NdisPhysicalMedium -in 9, 10, 8) { continue }   # Wi-Fi, Bluetooth, WWAN : sans fil, intégrés
@@ -287,7 +312,10 @@ foreach ($n in Get-CimInstance -Namespace root/StandardCimv2 MSFT_NetAdapter -Fi
         , @('mac', $mac)
     )
     $d.speedMbps = [math]::Round($n.ReceiveLinkSpeed / 1e6)
-    if ($isUsb) { Set-UsbInfo $d (Find-UsbAttachment $n.PnPDeviceID) } else { $d.portType = 'ethernet' }
+    $pnp = $byId["$($n.PnPDeviceID)".ToUpper()]
+    if ($isUsb) { Set-UsbInfo $d (Find-UsbAttachment $n.PnPDeviceID) }
+    elseif ($extControllers.Count -eq 1 -and $pnp -and $pnp.LocalKnown -and -not $pnp.InLocalMachine) { $d.dock = "DOCK:$($extControllers[0])" }   # carte réseau PCI Express d'une station Thunderbolt
+    else { $d.portType = 'ethernet' }
 }
 
 # ---------------------------------------------------------------- Ce qui est branché directement sur chaque prise
@@ -306,7 +334,9 @@ foreach ($c in $connectors) {
         if ($node.Manufacturer -notmatch '^\(|Standard|Microsoft') { $lmaker = $node.Manufacturer }
     }
     $c.link = [ordered]@{
-        vid = $vid; pid = ('{0:X4}' -f $l.Pid); hub = [bool]$l.IsHub; billboard = ("$lname" -match 'Billboard')
+        # Billboard branché directement (écran USB‑C) ou derrière le hub d'une station d'accueil
+        vid = $vid; pid = ('{0:X4}' -f $l.Pid); hub = [bool]$l.IsHub
+        billboard = [bool]($node -and @(@($node) + @(Get-Descendants $node) | Where-Object { "$(if ($_.BusDesc) { $_.BusDesc } else { $_.Name })" -match 'Billboard' }).Count)
         name = $lname; vendor = $(if ($VENDORS.ContainsKey($vid)) { $VENDORS[$vid] } else { $lmaker })
         selfPowered = [bool]$l.SelfPowered; milliamps = $(if ($l.MaxPowerMa -ge 0) { [int]$l.MaxPowerMa } else { $null })
     }
@@ -359,7 +389,7 @@ if (-not $global:PP_Computer) {
                 hub = $_.HubInstanceId; root = $_.HubIsRoot; port = $_.Port; user = $_.UserConnectable; typeC = $_.TypeC
                 usb3 = $_.PortSupportsUsb3; companion = $_.CompanionPort; connected = $_.Connected; speed = $_.Speed
                 ssPlus = $_.SuperSpeedPlus; ssCap = $_.SuperSpeedCapable; sspCap = $_.SuperSpeedPlusCapable; vid = ('{0:X4}' -f $_.Vid); pid = ('{0:X4}' -f $_.Pid); isHub = $_.IsHub
-                ma = $_.MaxPowerMa; self = $_.SelfPowered } })
+                ma = $_.MaxPowerMa; self = $_.SelfPowered; ext = $extRoot.ContainsKey($_.HubInstanceId.ToUpper()) } })
         displays = $rawDisplays
     }
 } | ConvertTo-Json -Depth 6 -Compress

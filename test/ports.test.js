@@ -135,3 +135,80 @@ test('aucun conseil sur un instantané sans prise ni appareil', () => {
   computeAdvice(s);
   assert.deepEqual(s.advice, []);
 });
+
+// ------------------------------------------------------------------ stations d'accueil
+const behind = (d, portRef) => ({ ...d, portRef, portType: 'usb-c', poweredByHub: true, info: [...(d.info || []), ['via', 'USB Hub']] });
+const nic = (id, portRef) => behind({ id, category: 'network', name: 'Realtek USB GbE Family Controller', connection: 'ethernet-usb', vendor: 'Realtek' }, portRef);
+const docksOf = s => s.devices.filter(d => d.category === 'dock');
+const hasNote = (d, v) => d.info.some(([k, x]) => k === 'note' && x === v);
+
+test("station USB‑C : deux écrans, Ethernet et clavier rattachés à la station", () => {
+  const s = enrich(snap(
+    [port('a1', 'usb-a'), port('c1', 'usb-c', hub('2109', { billboard: true }), 'KB')],
+    [display('D1', 'DEL'), display('D2', 'SAM'), nic('NET', 'c1'), behind(usbDev('KB', 'c1'), 'c1')],
+  ));
+  const [dock, ...more] = docksOf(s);
+  assert.equal(more.length, 0);
+  assert.equal(dock.id, 'DOCK:2109:0001');
+  assert.equal(dock.nameKey, 'dock');
+  assert.equal(dock.vendor, 'Realtek', 'fabricant du hub inconnu : celui de la carte réseau');
+  assert.equal(s.ports[1].deviceId, dock.id, "la station est l'appareil principal de sa prise");
+  for (const id of ['D1', 'D2', 'NET', 'KB']) {
+    const d = s.devices.find(x => x.id === id);
+    assert.equal(d.dock, dock.id, `${id} rattaché à la station`);
+    assert.equal(d.portRef, 'c1');
+  }
+  assert.ok(hasNote(s.devices[0], 'usbc-dock') && hasNote(s.devices[1], 'usbc-dock'));
+  assert.equal(s.ports[1].watts, null, 'la station alimente ses appareils');
+  assert.equal(s.power.usbW, 0);
+});
+
+test('station Lenovo nommée par son hub, même avec un écran Lenovo', () => {
+  const s = enrich(snap([port('c1', 'usb-c', hub('17EF', { billboard: true, name: 'ThinkPad USB-C Dock Gen2 USB Hub', vendor: 'Lenovo' }))], [display('D', 'LEN')]));
+  const [dock] = docksOf(s);
+  assert.equal(dock.name, 'ThinkPad USB-C Dock Gen2');
+  assert.equal(dock.nameKey, undefined);
+  assert.equal(dock.vendor, 'Lenovo');
+  assert.equal(s.devices.find(d => d.id === 'D').dock, dock.id);
+});
+
+test("hub d'un écran : pas une station, ses appareils sont branchés sur l'écran", () => {
+  const s = enrich(snap(
+    [port('c1', 'usb-c', hub('413C', { billboard: true }), 'M')],
+    [display('D', 'DEL'), nic('NET', 'c1'), behind(usbDev('M', 'c1'), 'c1')],
+  ));
+  assert.equal(docksOf(s).length, 0);
+  assert.equal(s.devices.find(d => d.id === 'M').dock, 'D');
+  assert.equal(s.devices.find(d => d.id === 'NET').dock, 'D');
+  assert.equal(s.ports[0].deviceId, 'D');
+});
+
+test('simple hub, adaptateur multiport, station DisplayLink', () => {
+  let s = enrich(snap([port('c1', 'usb-c', hub('05E3'), 'KB')], [behind(usbDev('KB', 'c1'), 'c1')]));
+  assert.equal(docksOf(s).length, 0);
+  assert.equal(s.devices[0].dock, undefined);
+  s = enrich(snap([port('c1', 'usb-c', hub('2109', { selfPowered: false, milliamps: 100 }))], [nic('NET', 'c1')]));
+  assert.equal(docksOf(s)[0].nameKey, 'adapter');
+  const screen = { ...display('U', 'DEL', 'usb-display') };
+  s = enrich(snap([port('a1', 'usb-a', hub('17EF'))], [behind(usbDev('DL', 'a1', { watts: 0, info: [['usbId', 'VID 17E9 · PID 4301']] }), 'a1'), screen]));
+  const [dock] = docksOf(s);
+  assert.equal(dock.nameKey, 'dockUsb');
+  assert.equal(s.devices.find(d => d.id === 'U').dock, dock.id);
+  assert.equal(s.devices.find(d => d.id === 'U').portRef, 'a1');
+});
+
+test('station Thunderbolt 3 : écrans rattachés, conseil « la station le limite »', () => {
+  const tb = { id: 'DOCK:PCI\\VEN_1B21', category: 'dock', name: '', nameKey: 'dockTb', connection: 'thunderbolt', portType: 'thunderbolt', portRef: null, info: [] };
+  const disk = { id: 'SSD', category: 'storage', name: 'SSD', connection: 'usb', dock: tb.id, speedMbps: 480, capableMbps: 5000, info: [] };
+  const s = enrich(snap([port('c1', 'usb-c')], [tb, display('D', 'DEL'), disk]));
+  const d = s.devices.find(x => x.id === 'D');
+  assert.equal(d.dock, tb.id);
+  assert.ok(hasNote(d, 'dock-tb') && !hasNote(d, 'usbc-dp'));
+  assert.equal(s.advice[0].cause, 'dock');
+});
+
+test('enrichi deux fois : une seule station', () => {
+  const s = enrich(snap([port('c1', 'usb-c', hub('2109', { billboard: true }))], [display('D', 'DEL')]));
+  enrich(s);
+  assert.equal(docksOf(s).length, 1);
+});
