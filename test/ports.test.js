@@ -153,12 +153,18 @@ test("station USB‑C : deux écrans, Ethernet et clavier rattachés à la stati
   assert.equal(dock.nameKey, 'dock');
   assert.equal(dock.vendor, 'Realtek', 'fabricant du hub inconnu : celui de la carte réseau');
   assert.equal(s.ports[1].deviceId, dock.id, "la station est l'appareil principal de sa prise");
-  for (const id of ['D1', 'D2', 'NET', 'KB']) {
+  for (const id of ['NET', 'KB']) {
     const d = s.devices.find(x => x.id === id);
     assert.equal(d.dock, dock.id, `${id} rattaché à la station`);
     assert.equal(d.portRef, 'c1');
   }
-  assert.ok(hasNote(s.devices[0], 'usbc-dock') && hasNote(s.devices[1], 'usbc-dock'));
+  // Rien ne dit si les écrans sont sur la station ou sur une autre sortie du PC : ils ne lui sont pas attribués
+  for (const id of ['D1', 'D2']) {
+    const d = s.devices.find(x => x.id === id);
+    assert.equal(d.dock, undefined);
+    assert.equal(d.portRef, null);
+    assert.ok(hasNote(d, 'usbc-or-dock') && !hasNote(d, 'usbc-dp'));
+  }
   assert.equal(s.ports[1].watts, null, 'la station alimente ses appareils');
   assert.equal(s.power.usbW, 0);
 });
@@ -197,18 +203,54 @@ test('simple hub, adaptateur multiport, station DisplayLink', () => {
   assert.equal(s.devices.find(d => d.id === 'U').portRef, 'a1');
 });
 
-test('station Thunderbolt 3 : écrans rattachés, conseil « la station le limite »', () => {
+test('station Thunderbolt 3 : écran par Thunderbolt rattaché, conseil « la station le limite »', () => {
   const tb = { id: 'DOCK:PCI\\VEN_1B21', category: 'dock', name: '', nameKey: 'dockTb', connection: 'thunderbolt', portType: 'thunderbolt', portRef: null, info: [] };
   const disk = { id: 'SSD', category: 'storage', name: 'SSD', connection: 'usb', dock: tb.id, speedMbps: 480, capableMbps: 5000, info: [] };
-  const s = enrich(snap([port('c1', 'usb-c')], [tb, display('D', 'DEL'), disk]));
+  const s = enrich(snap([port('c1', 'usb-c')], [tb, display('D', 'DEL', 'dp-usb4'), display('E', 'SAM'), disk]));
   const d = s.devices.find(x => x.id === 'D');
-  assert.equal(d.dock, tb.id);
+  assert.equal(d.dock, tb.id, 'image par Thunderbolt et aucune prise USB‑C occupée : la station');
   assert.ok(hasNote(d, 'dock-tb') && !hasNote(d, 'usbc-dp'));
+  const e = s.devices.find(x => x.id === 'E');
+  assert.equal(e.dock, undefined, 'DisplayPort ordinaire : peut-être un port du PC');
+  assert.ok(hasNote(e, 'usbc-or-dock'));
   assert.equal(s.advice[0].cause, 'dock');
 });
 
 test('enrichi deux fois : une seule station', () => {
-  const s = enrich(snap([port('c1', 'usb-c', hub('2109', { billboard: true }))], [display('D', 'DEL')]));
+  const s = enrich(snap([port('c1', 'usb-c', hub('2109', { billboard: true }))], [display('D', 'DEL'), nic('NET', 'c1')]));
   enrich(s);
   assert.equal(docksOf(s).length, 1);
+});
+
+test('écran branché directement sur une autre prise USB‑C, à côté d\'une station', () => {
+  // Aucune trace USB sur c2 : l'écran ne va pas dans la station
+  let s = enrich(snap([port('c1', 'usb-c', hub('2109', { billboard: true })), port('c2', 'usb-c')], [display('D', 'AOC'), nic('NET', 'c1')]));
+  assert.equal(docksOf(s).length, 1);
+  let d = s.devices.find(x => x.id === 'D');
+  assert.equal(d.dock, undefined);
+  assert.equal(d.portRef, null);
+  assert.ok(hasNote(d, 'usbc-or-dock'));
+  // Il présente un Billboard sur c2 : il est sur c2
+  const bb = { vid: '1D5C', pid: '0001', hub: false, billboard: true, name: 'USB Billboard Device', selfPowered: true, milliamps: 0 };
+  s = enrich(snap([port('c1', 'usb-c', hub('2109', { billboard: true })), port('c2', 'usb-c', bb)], [display('D', 'AOC'), nic('NET', 'c1')]));
+  d = s.devices.find(x => x.id === 'D');
+  assert.equal(d.dock, undefined);
+  assert.equal(d.portRef, 'c2');
+  assert.ok(hasNote(d, 'usbc-dp-alt'));
+});
+
+test("hub générique d'un écran reconnu par ses appareils ou son nom de modèle", () => {
+  let s = enrich(snap([port('c1', 'usb-c', hub('05E3', { billboard: true, vids: ['05E3', '0BDA', '413C'] }))], [display('D', 'DEL'), nic('NET', 'c1')]));
+  assert.equal(docksOf(s).length, 0);
+  assert.equal(s.devices.find(x => x.id === 'D').portRef, 'c1');
+  assert.equal(s.devices.find(x => x.id === 'NET').dock, 'D', "Ethernet de l'écran");
+  const screen = { ...display('D', 'XYZ'), name: 'Moniteur P27Q-20' };
+  s = enrich(snap([port('c1', 'usb-c', hub('05E3', { billboard: true, parts: ['P27Q-20 Billboard'] }))], [screen, nic('NET', 'c1')]));
+  assert.equal(docksOf(s).length, 0);
+  assert.equal(s.devices.find(x => x.id === 'NET').dock, 'D');
+});
+
+test('station nommée par une de ses parties ; écran USB derrière elle ignoré', () => {
+  const s = enrich(snap([port('c1', 'usb-c', hub('2109', { billboard: true, vids: ['2109', '0BDA'], parts: ['USB-C Dock Audio'] }))], [display('D', 'DEL'), nic('NET', 'c1')]));
+  assert.equal(docksOf(s)[0].name, 'USB-C Dock');
 });

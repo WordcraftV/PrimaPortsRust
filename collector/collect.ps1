@@ -333,6 +333,19 @@ foreach ($c in $connectors) {
         $lname = if ($node.BusDesc) { $node.BusDesc } else { $node.Name }
         if ($node.Manufacturer -notmatch '^\(|Standard|Microsoft') { $lmaker = $node.Manufacturer }
     }
+    # Le hub et ce qui y est branché directement (avec leurs fonctions), sans descendre dans un autre hub :
+    # l'écran branché en USB derrière une station ne doit pas faire passer la station pour l'écran
+    $tree = @()
+    if ($node) {
+        $tree = @($node)
+        foreach ($k in @($children[$node.InstanceId.ToUpper()])) {
+            if (-not $k -or "$(if ($k.BusDesc) { $k.BusDesc } else { $k.Name })" -match 'hub|concentrateur') { continue }
+            $tree += $k
+            $tree += @($children[$k.InstanceId.ToUpper()] | Where-Object { $_ })
+        }
+    }
+    $vids = @($tree | ForEach-Object { if ("$($_.InstanceId)" -match 'VID_([0-9A-F]{4})') { $Matches[1].ToUpper() } } | Sort-Object -Unique)
+    $parts = @($tree | ForEach-Object { $_.BusDesc; $_.Name } | Where-Object { "$_".Trim() -and "$_" -notmatch $generic } | Select-Object -First 24 | Sort-Object -Unique)
     $c.link = [ordered]@{
         # Billboard branché directement (écran USB‑C) ou derrière le hub d'une station d'accueil
         vid = $vid; pid = ('{0:X4}' -f $l.Pid); hub = [bool]$l.IsHub
@@ -340,6 +353,9 @@ foreach ($c in $connectors) {
         name = $lname; vendor = $(if ($VENDORS.ContainsKey($vid)) { $VENDORS[$vid] } else { $lmaker })
         selfPowered = [bool]$l.SelfPowered; milliamps = $(if ($l.MaxPowerMa -ge 0) { [int]$l.MaxPowerMa } else { $null })
     }
+    # Fabricants et noms de ce qui est branché derrière : reconnaître le hub d'un écran, nommer une station
+    if ($vids.Count) { $c.link.vids = $vids }
+    if ($parts.Count) { $c.link.parts = $parts }
 }
 
 # ---------------------------------------------------------------- Alimentation

@@ -50,41 +50,63 @@ function attachDisplay(snapshot, display, port, note) {
 }
 
 /**
+ * L'écran `d` est-il celui dont le hub occupe cette prise ? Un appareil USB de son fabricant y est branché
+ * (le hub, son Billboard, les commandes de l'écran…), ou l'un d'eux porte son nom de modèle.
+ */
+function monitorOwns(d, l) {
+  if (!d || !l || d.category !== 'display' || !(d.connection === 'dp' || d.connection === 'dp-usb4')) return false;
+  const vid = EDID_TO_USB[String(d.vendor || '').toUpperCase()];
+  if (vid && [l.vid, ...(l.vids || [])].some(x => String(x || '').toUpperCase() === vid)) return true;
+  const tokens = modelTokens(d.name);
+  return tokens.length > 0 && [l.name, ...(l.parts || [])].some(p => modelTokens(p).some(t => tokens.includes(t)));
+}
+// Références de modèle dans un nom (« DELL P2722HE » → « p2722he ») : au moins 4 caractères, lettres et chiffres
+const modelTokens = name => String(name || '').toLowerCase().split(/[^\p{L}\p{N}]+/u)
+  .filter(t => [...t].length >= 4 && /[0-9]/.test(t) && /\p{L}/u.test(t));
+
+/**
  * Relie les écrans DisplayPort / USB4 à la prise USB‑C qui les porte (ou à la station d'accueil), et les écrans
- * DisplayLink à leur adaptateur.
+ * DisplayLink à leur adaptateur. Seulement sur un indice sûr : Windows ne dit pas par quelle prise passe l'image,
+ * et un écran branché directement sur une autre prise USB‑C (ou un port DisplayPort) ne laisse souvent aucune trace USB.
  */
 function linkDisplays(snapshot, docks = []) {
   const displays = snapshot.devices.filter(d => d.category === 'display' && !d.portRef && !d.dock);
-  const note = (p, plain) => docks.includes(p.id) ? 'usbc-dock' : plain;
+  const isDock = p => docks.includes(p.id);
+  const video = d => (d.connection === 'dp' || d.connection === 'dp-usb4') && !d.portRef && !d.dock;
+  const plain = (d, dp) => d.connection === 'dp-usb4' ? 'usbc-usb4' : dp;
 
-  // USB4 / Thunderbolt : le type de liaison dit déjà que l'écran passe par une prise USB‑C
-  for (const d of displays.filter(x => x.connection === 'dp-usb4')) {
-    const [p] = usbCCandidates(snapshot, docks);
-    if (p) attachDisplay(snapshot, d, p, note(p, 'usbc-usb4'));
+  // 1. Le hub de l'écran (ou un appareil à son nom) est sur une prise USB‑C : c'est la sienne
+  for (const d of displays.filter(video)) {
+    const p = usbCCandidates(snapshot, docks).find(c => monitorOwns(d, c.link));
+    if (p) attachDisplay(snapshot, d, p, isDock(p) ? 'usbc-dock' : plain(d, 'usbc-dp-alt'));
   }
-
-  // DisplayPort : relié quand un indice le confirme. D'abord le hub du même fabricant que l'écran, puis un
-  // appareil « Billboard » (il annonce le mode DisplayPort de la prise : écran USB‑C, station d'accueil)
-  const dp = displays.filter(x => x.connection === 'dp' && !x.portRef);
-  for (const d of dp) {
-    const vid = EDID_TO_USB[String(d.vendor || '').toUpperCase()];
-    const cands = usbCCandidates(snapshot, docks);
-    const p = cands.find(c => vid && c.link.vid === vid) || cands.find(c => c.link.billboard);
-    if (p) attachDisplay(snapshot, d, p, note(p, 'usbc-dp-alt'));
+  // 2. Écran USB‑C sans hub : son Billboard est seul sur la prise (il annonce le mode DisplayPort). Un écran par prise
+  for (const d of displays.filter(video)) {
+    const p = usbCCandidates(snapshot, docks).find(c => !isDock(c) && !c.link.hub && c.link.billboard && !c.display);
+    if (p) attachDisplay(snapshot, d, p, plain(d, 'usbc-dp-alt'));
   }
-  // Sinon, un seul écran DisplayPort et une seule prise USB‑C occupée par un hub : très probablement lui
-  const left = dp.filter(d => !d.portRef);
-  const hubs = usbCCandidates(snapshot, docks).filter(c => c.link.hub);
-  if (left.length === 1 && hubs.length === 1) attachDisplay(snapshot, left[0], hubs[0], note(hubs[0], 'usbc-dp-probable'));
-  // Station Thunderbolt 3 (sans prise connue) : les écrans DisplayPort restants passent par elle
+  const left = displays.filter(video);
   const tb = snapshot.devices.filter(d => d.category === 'dock' && d.connection === 'thunderbolt');
-  if (tb.length === 1) {
-    for (const d of displays) {
-      if ((d.connection === 'dp' || d.connection === 'dp-usb4') && !d.portRef) {
-        d.dock = tb[0].id;
-        d.info = (d.info || []).filter(([k, v]) => !(k === 'note' && v === 'usbc-dp'));
-        d.info.push(['note', 'dock-tb']);
-      }
+  const anyDock = docks.length > 0 || tb.length > 0;
+  // 3. Sans station : un seul écran restant et une seule prise USB‑C tenue par un hub, très probablement lui
+  const hubs = usbCCandidates(snapshot, docks).filter(c => c.link.hub && !c.display);
+  if (!anyDock && left.length === 1 && hubs.length === 1) attachDisplay(snapshot, left[0], hubs[0], plain(left[0], 'usbc-dp-probable'));
+  // 4. Image transportée par USB4 / Thunderbolt : elle passe forcément par une prise USB‑C ou une station Thunderbolt.
+  //    Une seule possibilité : c'est elle
+  for (const d of left.filter(x => x.connection === 'dp-usb4' && !x.portRef)) {
+    const free = usbCCandidates(snapshot, docks);
+    if (free.length === 1 && tb.length === 0) attachDisplay(snapshot, d, free[0], isDock(free[0]) ? 'usbc-dock' : 'usbc-usb4');
+    else if (free.length === 0 && tb.length === 1) {
+      d.dock = tb[0].id;
+      d.info = (d.info || []).filter(([k, v]) => !(k === 'note' && v === 'usbc-dp'));
+      d.info.push(['note', 'dock-tb']);
+    }
+  }
+  // 5. Avec une station, un écran DisplayPort sans autre indice peut être sur la station comme sur une prise du PC
+  if (anyDock) {
+    for (const d of left.filter(x => !x.portRef && !x.dock)) {
+      d.info = (d.info || []).filter(([k]) => k !== 'note');
+      d.info.push(['note', 'usbc-or-dock']);
     }
   }
 
@@ -100,16 +122,24 @@ function linkDisplays(snapshot, docks = []) {
   }
 }
 
-// Nom de modèle d'une station quand son hub le donne (« ThinkPad USB-C Dock Gen2 USB Hub » → « ThinkPad USB-C Dock Gen2 »)
-function dockModel(hubName) {
-  if (!/dock|station/i.test(hubName || '')) return '';
-  return hubName.trim().replace(/\s*(USB ?[23]\.0 Hub|USB Hub|Hub)$/i, '').replace(/[\s-]+$/, '');
+/**
+ * Nom de modèle d'une station quand son hub (ou une de ses parties) le donne :
+ * « ThinkPad USB-C Dock Gen2 USB Hub » → « ThinkPad USB-C Dock Gen2 », « Dell Dock WD19 Audio » → « Dell Dock WD19 »
+ */
+function dockModel(name) {
+  const words = String(name || '').trim().split(/\s+/).filter(Boolean);
+  const isDock = w => /^dock/i.test(w) || /^station$/i.test(w);
+  const i = words.findIndex(isDock);
+  if (i < 0) return '';
+  let end = i + 1;
+  while (end < words.length && (isDock(words[end]) || (/[0-9]/.test(words[end]) && !/^usb/i.test(words[end])))) end++;
+  return words.slice(0, end).join(' ');
 }
 
 /**
  * Station d'accueil (ou adaptateur multiport) : un hub branché directement sur une prise du PC, avec au moins un
  * élément qu'un simple hub n'a pas : appareil « Billboard » (sortie vidéo USB‑C), carte réseau, adaptateur
- * DisplayLink. Le hub d'un écran (même fabricant que l'écran) n'est pas une station : il appartient à l'écran,
+ * DisplayLink. Le hub d'un écran (un appareil de son fabricant ou à son nom y est branché) n'est pas une station : il appartient à l'écran,
  * sauf si le hub se dit station (« ThinkPad Dock » avec un écran ThinkVision).
  * La station devient un appareil de la liste ; renvoie les prises qui en portent une.
  */
@@ -118,9 +148,8 @@ function detectDocks(snapshot) {
   for (const p of snapshot.ports) {
     const l = p.link;
     if (!l || !l.hub) continue;
-    const monitor = snapshot.devices.some(d => d.category === 'display' && (d.connection === 'dp' || d.connection === 'dp-usb4')
-      && EDID_TO_USB[String(d.vendor || '').toUpperCase()] === String(l.vid || '').toUpperCase());
-    const named = dockModel(l.name);
+    const monitor = snapshot.devices.some(d => monitorOwns(d, l));
+    const named = dockModel(l.name) || (l.parts || []).map(dockModel).find(Boolean) || '';
     if (monitor && !named) continue;
     const members = snapshot.devices.filter(d => d.portRef === p.id && viaHub(d));
     const ethernet = members.find(d => d.connection === 'ethernet-usb');
@@ -158,7 +187,7 @@ function attachToDocks(snapshot, docks) {
   for (const p of snapshot.ports) {
     if (!p.display || !p.link || !p.link.hub || docks.includes(p.id)) continue;
     const screen = snapshot.devices.find(d => d.id === p.display);
-    if (!screen || EDID_TO_USB[String(screen.vendor || '').toUpperCase()] !== String(p.link.vid || '').toUpperCase()) continue;
+    if (!monitorOwns(screen, p.link)) continue;
     for (const d of snapshot.devices) if (d !== screen && d.portRef === p.id && viaHub(d)) d.dock = screen.id;
   }
 }
