@@ -36,6 +36,24 @@ function usbCCandidates(snapshot, docks = []) {
   });
 }
 
+// Un appareil ordinaire (clé, souris…) est branché directement sur la prise : aucun écran ne peut y passer
+function ordinaryOccupant(snapshot, p) {
+  const o = p.deviceId && snapshot.devices.find(d => d.id === p.deviceId);
+  return !!o && !viaHub(o) && o.category !== 'display' && o.category !== 'dock';
+}
+const noteOf = d => { const x = (d.info || []).find(([k]) => k === 'note'); return x ? x[1] : null; };
+/** Consommation mesurée d'un écran (watts), s'il en a une */
+const measuredW = d => { const x = (d.info || []).find(([k]) => k === 'measured'); return x && typeof x[1].w === 'number' ? x[1].w : null; };
+
+/**
+ * Ce que PrimaPorts retient d'une collecte à l'autre (réglages) :
+ * - outputs : sortie vidéo du PC (carte graphique + connecteur) → { to, user }. `to` vaut « port:<prise> » (écran
+ *   directement sur la prise), « dock:<prise> » (sur la station de cette prise) ou « other » (prise DisplayPort / HDMI
+ *   du PC) ; `user` : indiqué par l'utilisateur plutôt qu'appris. Une sortie mène toujours à la même prise physique ;
+ * - measured : modèle d'écran → { w, at }, consommation mesurée sur batterie.
+ */
+const outputOf = (memory, d) => d.output && memory.outputs && Object.prototype.hasOwnProperty.call(memory.outputs, d.output) ? memory.outputs[d.output] : null;
+
 function attachDisplay(snapshot, display, port, note) {
   display.portRef = port.id;
   display.portType = port.type;
@@ -69,7 +87,7 @@ const modelTokens = name => String(name || '').toLowerCase().split(/[^\p{L}\p{N}
  * DisplayLink à leur adaptateur. Seulement sur un indice sûr : Windows ne dit pas par quelle prise passe l'image,
  * et un écran branché directement sur une autre prise USB‑C (ou un port DisplayPort) ne laisse souvent aucune trace USB.
  */
-function linkDisplays(snapshot, docks = []) {
+function linkDisplays(snapshot, docks = [], memory = {}) {
   const displays = snapshot.devices.filter(d => d.category === 'display' && !d.portRef && !d.dock);
   const isDock = p => docks.includes(p.id);
   const video = d => (d.connection === 'dp' || d.connection === 'dp-usb4') && !d.portRef && !d.dock;
@@ -85,9 +103,27 @@ function linkDisplays(snapshot, docks = []) {
     const p = usbCCandidates(snapshot, docks).find(c => !isDock(c) && !c.link.hub && c.link.billboard && !c.display);
     if (p) attachDisplay(snapshot, d, p, plain(d, 'usbc-dp-alt'));
   }
-  const left = displays.filter(video);
+  // Sorties reconnues sur un indice sûr : mémorisées, elles serviront quand l'écran n'en laissera aucun
+  const learned = [];
+  for (const d of displays) if (d.output && d.portRef) learned.push([d.output, `${isDock({ id: d.portRef }) ? 'dock' : 'port'}:${d.portRef}`]);
+  // Sortie déjà connue : apprise plus tôt, ou indiquée par l'utilisateur dans la fiche de l'écran
+  for (const d of displays.filter(video)) {
+    const known = outputOf(memory, d);
+    if (!known) continue;
+    if (known.to === 'other') {
+      d.info = (d.info || []).filter(([k]) => k !== 'note');
+      d.info.push(['note', 'pc-port']);
+      continue;
+    }
+    const pid = String(known.to).replace(/^(port|dock):/, '');
+    const p = snapshot.ports.find(x => x.id === pid && x.type === 'usb-c');
+    if (!p || ordinaryOccupant(snapshot, p)) continue;   // une clé y est branchée directement : l'écran n'est plus là
+    attachDisplay(snapshot, d, p, isDock(p) ? 'usbc-dock' : known.user ? 'usbc-dp-user' : plain(d, 'usbc-dp-known'));
+  }
+  let left = displays.filter(d => video(d) && noteOf(d) !== 'pc-port');
   const tb = snapshot.devices.filter(d => d.category === 'dock' && d.connection === 'thunderbolt');
-  const anyDock = docks.length > 0 || tb.length > 0;
+  // Une station sur une prise USB‑A (DisplayLink) ne transporte pas d'image DisplayPort
+  const anyDock = docks.some(id => snapshot.ports.some(p => p.id === id && p.type === 'usb-c')) || tb.length > 0;
   // 3. Sans station : un seul écran restant et une seule prise USB‑C tenue par un hub, très probablement lui
   const hubs = usbCCandidates(snapshot, docks).filter(c => c.link.hub && !c.display);
   if (!anyDock && left.length === 1 && hubs.length === 1) attachDisplay(snapshot, left[0], hubs[0], plain(left[0], 'usbc-dp-probable'));
@@ -102,9 +138,23 @@ function linkDisplays(snapshot, docks = []) {
       d.info.push(['note', 'dock-tb']);
     }
   }
-  // 5. Avec une station, un écran DisplayPort sans autre indice peut être sur la station comme sur une prise du PC
+  // 5. PC portable : il n'a presque jamais de prise DisplayPort, l'image passe par une prise USB‑C (mode alternatif).
+  //    Une seule prise USB‑C libre et pas de station : c'est elle. Sinon l'écran est « en USB‑C » sans prise précise
+  left = left.filter(d => !d.portRef && !d.dock);
+  if (snapshot.power && snapshot.power.hasBattery) {
+    const free = snapshot.ports.filter(p => p.type === 'usb-c' && !isDock(p) && !p.display && !ordinaryOccupant(snapshot, p));
+    for (const d of left.filter(x => x.connection === 'dp')) {
+      if (!anyDock && free.length === 1 && !free[0].display) attachDisplay(snapshot, d, free[0], 'usbc-dp-probable');
+      else if (anyDock || free.length) {
+        d.portType = 'usb-c';
+        d.info = (d.info || []).filter(([k]) => k !== 'note');
+        d.info.push(['note', anyDock ? 'usbc-or-dock' : 'usbc-which'], ['supply', 'usbc-pd']);
+      }
+    }
+  }
+  // 6. Avec une station, un écran DisplayPort sans autre indice peut être sur la station comme sur une prise du PC
   if (anyDock) {
-    for (const d of left.filter(x => !x.portRef && !x.dock)) {
+    for (const d of left.filter(x => !x.portRef && !x.dock && !['usbc-or-dock', 'usbc-which'].includes(noteOf(x)))) {
       d.info = (d.info || []).filter(([k]) => k !== 'note');
       d.info.push(['note', 'usbc-or-dock']);
     }
@@ -120,6 +170,7 @@ function linkDisplays(snapshot, docks = []) {
     if (a.dock) d.dock = a.dock;
     d.info = [...(d.info || []), ['via', a.name]];
   }
+  return learned;
 }
 
 /**
@@ -143,14 +194,16 @@ function dockModel(name) {
  * sauf si le hub se dit station (« ThinkPad Dock » avec un écran ThinkVision).
  * La station devient un appareil de la liste ; renvoie les prises qui en portent une.
  */
-function detectDocks(snapshot) {
+function detectDocks(snapshot, memory = {}) {
+  // Prises où l'utilisateur a dit qu'un écran est branché directement : le hub qui s'y trouve est celui de l'écran
+  const screenPorts = snapshot.devices.map(d => outputOf(memory, d)).filter(o => o && o.user && /^port:/.test(o.to)).map(o => o.to.slice(5));
   const found = [], created = [];
   for (const p of snapshot.ports) {
     const l = p.link;
     if (!l || !l.hub) continue;
     const monitor = snapshot.devices.some(d => monitorOwns(d, l));
     const named = dockModel(l.name) || (l.parts || []).map(dockModel).find(Boolean) || '';
-    if (monitor && !named) continue;
+    if ((monitor || screenPorts.includes(p.id)) && !named) continue;
     const members = snapshot.devices.filter(d => d.portRef === p.id && viaHub(d));
     const ethernet = members.find(d => d.connection === 'ethernet-usb');
     const displayLink = members.some(d => vidOf(d) === DISPLAYLINK_VID);
@@ -187,7 +240,7 @@ function attachToDocks(snapshot, docks) {
   for (const p of snapshot.ports) {
     if (!p.display || !p.link || !p.link.hub || docks.includes(p.id)) continue;
     const screen = snapshot.devices.find(d => d.id === p.display);
-    if (!monitorOwns(screen, p.link)) continue;
+    if (!monitorOwns(screen, p.link) && !(screen && noteOf(screen) === 'usbc-dp-user')) continue;
     for (const d of snapshot.devices) if (d !== screen && d.portRef === p.id && viaHub(d)) d.dock = screen.id;
   }
 }
@@ -203,6 +256,8 @@ function computePower(snapshot) {
     let w = hubWatts(p.link);
     for (const d of snapshot.devices) {
       if (d.portRef === p.id && d.watts != null && !d.poweredByHub && d.category !== 'display') w += d.watts;
+      // Écran alimenté par le PC (consommation mesurée sur batterie) ; sur une station, c'est elle qui l'alimente
+      if (d.portRef === p.id && d.category === 'display' && !d.dock) w += measuredW(d) || 0;
     }
     p.watts = w > 0 ? round(w) : null;
     total += w;
@@ -210,6 +265,7 @@ function computePower(snapshot) {
   // Appareils USB sans prise connue (derrière un contrôleur non accessible…) : comptés comme avant
   for (const d of snapshot.devices) {
     if (!d.portRef && d.watts != null && !d.poweredByHub && d.connection === 'usb') total += d.watts;
+    if (!d.portRef && !d.dock && d.category === 'display') total += measuredW(d) || 0;
   }
   if (snapshot.power) snapshot.power.usbW = Math.round(total * 10) / 10;
 }
@@ -255,16 +311,26 @@ function computeAdvice(snapshot) {
   snapshot.advice = advice;
 }
 
-/** Complète un instantané du collecteur (modifié sur place et renvoyé). */
-function enrich(snapshot) {
+/**
+ * Complète un instantané du collecteur (modifié sur place et renvoyé), avec ce que l'application a retenu
+ * (`memory` : sorties vidéo, consommation des écrans). Les sorties reconnues sur un indice sûr, à mémoriser,
+ * sont dans `snapshot.learned` (retiré par l'appelant).
+ */
+function enrich(snapshot, memory = {}) {
   snapshot.devices = snapshot.devices || [];
   snapshot.ports = snapshot.ports || [];
-  const docks = detectDocks(snapshot);
-  linkDisplays(snapshot, docks);
+  const docks = detectDocks(snapshot, memory);
+  const learned = linkDisplays(snapshot, docks, memory);
   attachToDocks(snapshot, docks);
+  for (const d of snapshot.devices.filter(x => x.category === 'display')) {
+    const model = ((d.info || []).find(([k]) => k === 'model') || [])[1];
+    const m = model && memory.measured && Object.prototype.hasOwnProperty.call(memory.measured, model) ? memory.measured[model] : null;
+    if (m) d.info.push(['measured', { w: m.w, at: m.at }]);
+  }
+  Object.defineProperty(snapshot, 'learned', { value: learned, enumerable: false, configurable: true });
   computePower(snapshot);
   computeAdvice(snapshot);
   return snapshot;
 }
 
-module.exports = { enrich, detectDocks, linkDisplays, computePower, computeAdvice, usbCCandidates, budgetW, EDID_TO_USB };
+module.exports = { enrich, detectDocks, linkDisplays, computePower, computeAdvice, usbCCandidates, budgetW, measuredW, EDID_TO_USB };

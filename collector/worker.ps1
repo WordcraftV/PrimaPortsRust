@@ -2,6 +2,7 @@
 # suivi d'une ligne de fin. Garder le processus chaud évite ~2 s d'initialisation CIM par collecte.
 # Une ligne "eject <identifiant en base64>" demande à Windows d'éjecter un disque USB (même format de réponse).
 # Une ligne "netstats" renvoie les compteurs de chaque connexion réseau (débit en direct, fenêtre ouverte seulement).
+# Une ligne "power" renvoie l'état de l'alimentation (mesure de la consommation d'un écran, à la demande).
 #
 # Au démarrage, l'application envoie sur stdin trois lignes en base64 (UTF-8) : Devices.cs,
 # UsbTopology.cs puis collect.ps1. Ce code vient de l'archive de l'application, dont Electron vérifie
@@ -41,6 +42,21 @@ while ($true) {
     elseif ($line -eq 'netstats') {
         if ($loadError) { $json = Format-Error $loadError }
         else { try { $json = [PrimaPorts.Net]::Samples() } catch { $json = Format-Error $_ } }
+        Write-Answer $json
+    }
+    elseif ($line -eq 'power') {
+        if ($loadError) { $json = Format-Error $loadError }
+        else {
+            try {
+                $line2 = [PrimaPorts.Displays]::PowerLine()
+                $drawW = $null
+                if (-not $line2[0] -and $line2[1]) {
+                    $st = Get-CimInstance -Namespace root\wmi BatteryStatus | Select-Object -First 1
+                    if ($st.DischargeRate) { $drawW = [math]::Round($st.DischargeRate / 1000, 1) }
+                }
+                $json = [ordered]@{ onAC = $line2[0]; hasBattery = $line2[1]; drawW = $drawW } | ConvertTo-Json -Compress
+            } catch { $json = Format-Error $_ }
+        }
         Write-Answer $json
     }
     elseif ($line.StartsWith('eject ')) {

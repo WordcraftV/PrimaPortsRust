@@ -160,6 +160,77 @@ namespace PrimaPorts
     }
 
     // Réseau : détails Wi‑Fi et relevé des compteurs de toutes les connexions (débit en direct)
+    // Sortie vidéo du PC qui porte chaque écran (carte graphique + connecteur) : toujours la même prise physique,
+    // quel que soit l'écran branché. Empreinte courte (FNV-1a), identique à celle de la version Rust.
+    public static class Displays
+    {
+        [DllImport("user32.dll")] static extern int GetDisplayConfigBufferSizes(uint flags, out uint paths, out uint modes);
+        [DllImport("user32.dll")] static extern int QueryDisplayConfig(uint flags, ref uint paths, byte[] pathInfo, ref uint modes, byte[] modeInfo, IntPtr topology);
+        [DllImport("user32.dll")] static extern int DisplayConfigGetDeviceInfo(byte[] packet);
+        const uint QDC_ALL_PATHS = 1;
+        const int PATH = 72, MODE = 64, TARGET_NAME = 420, ADAPTER_NAME = 276;
+
+        public static string Fingerprint(string text)
+        {
+            ulong h = 0xcbf29ce484222325UL;
+            foreach (byte b in Encoding.UTF8.GetBytes(text.ToLowerInvariant())) { h ^= b; h = unchecked(h * 0x100000001b3UL); }
+            return (h & 0xFFFFFFFFFFFFUL).ToString("x12");
+        }
+
+        static string Wide(byte[] b, int offset, int chars)
+        {
+            string s = Encoding.Unicode.GetString(b, offset, chars * 2);
+            int z = s.IndexOf('\0');
+            return z >= 0 ? s.Substring(0, z) : s;
+        }
+
+        // Identifiant de l'écran (DISPLAY\DELA1B2\5&…, en majuscules) → empreinte de sa sortie vidéo
+        public static Dictionary<string, string> Outputs()
+        {
+            var map = new Dictionary<string, string>();
+            uint np, nm;
+            if (GetDisplayConfigBufferSizes(QDC_ALL_PATHS, out np, out nm) != 0) return map;
+            var paths = new byte[np * PATH]; var modes = new byte[nm * MODE];
+            if (QueryDisplayConfig(QDC_ALL_PATHS, ref np, paths, ref nm, modes, IntPtr.Zero) != 0) return map;
+            for (int i = 0; i < np; i++)
+            {
+                int o = i * PATH;
+                if (BitConverter.ToInt32(paths, o + 60) == 0) continue;            // targetInfo.targetAvailable
+                var name = new byte[TARGET_NAME];
+                BitConverter.GetBytes(2).CopyTo(name, 0);                            // DISPLAYCONFIG_DEVICE_INFO_GET_TARGET_NAME
+                BitConverter.GetBytes(TARGET_NAME).CopyTo(name, 4);
+                Array.Copy(paths, o + 20, name, 8, 8);                               // targetInfo.adapterId
+                Array.Copy(paths, o + 28, name, 16, 4);                              // targetInfo.id
+                if (DisplayConfigGetDeviceInfo(name) != 0) continue;
+                uint tech = BitConverter.ToUInt32(name, 24), connector = BitConverter.ToUInt32(name, 32);
+                string path = Wide(name, 164, 128);                                  // \\?\DISPLAY#DELA1B2#5&…#{guid}
+                var parts = path.Replace(@"\\?\", "").Split('#');
+                if (parts.Length < 3) continue;
+                string instance = (parts[0] + "\\" + parts[1] + "\\" + parts[2]).ToUpperInvariant();
+                var adapter = new byte[ADAPTER_NAME];
+                BitConverter.GetBytes(4).CopyTo(adapter, 0);                         // DISPLAYCONFIG_DEVICE_INFO_GET_ADAPTER_NAME
+                BitConverter.GetBytes(ADAPTER_NAME).CopyTo(adapter, 4);
+                Array.Copy(paths, o + 20, adapter, 8, 8);
+                if (DisplayConfigGetDeviceInfo(adapter) != 0) continue;
+                string adapterPath = Wide(adapter, 20, 128);
+                if (adapterPath.Length == 0 || map.ContainsKey(instance)) continue;
+                map[instance] = Fingerprint(adapterPath + "|" + tech.ToString(CultureInfo.InvariantCulture) + "|" + connector.ToString(CultureInfo.InvariantCulture));
+            }
+            return map;
+        }
+
+        [StructLayout(LayoutKind.Sequential)]
+        struct SYSTEM_POWER_STATUS { public byte ACLineStatus, BatteryFlag, BatteryLifePercent, SystemStatusFlag; public int BatteryLifeTime, BatteryFullLifeTime; }
+        [DllImport("kernel32.dll")] static extern bool GetSystemPowerStatus(out SYSTEM_POWER_STATUS s);
+        // [secteur, batterie présente]
+        public static bool[] PowerLine()
+        {
+            SYSTEM_POWER_STATUS s;
+            if (!GetSystemPowerStatus(out s)) return new[] { true, false };
+            return new[] { s.ACLineStatus == 1, s.BatteryFlag != 255 && (s.BatteryFlag & 128) == 0 };
+        }
+    }
+
     public static class Net
     {
         [DllImport("wlanapi.dll")] static extern int WlanOpenHandle(uint version, IntPtr reserved, out uint negotiated, out IntPtr handle);

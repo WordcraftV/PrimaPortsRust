@@ -36,12 +36,22 @@ const PREFS = {
 };
 const MAX_NAME = 60, MAX_ENTRIES = 500;
 const validId = id => typeof id === 'string' && id.length > 0 && id.length <= 512;
+const validOutput = k => typeof k === 'string' && /^[0-9a-zA-Z]{1,32}$/.test(k);
+const validTarget = to => to === 'other' || (typeof to === 'string' && /^(port|dock):./.test(to) && validId(to));
+const MAX_SCREEN_W = 200;
+const validWatts = w => typeof w === 'number' && Number.isFinite(w) && w >= 0 && w <= MAX_SCREEN_W;
 // Débris de l'ancienne version ou fichier modifié à la main : on ne garde que ce qui est valide
 function cleanSettings(s) {
   for (const [k, [def, ok]] of Object.entries(PREFS)) if (!(k in s) || !ok(s[k])) s[k] = def;
   const names = s.names && typeof s.names === 'object' && !Array.isArray(s.names) ? s.names : {};
   s.names = Object.fromEntries(Object.entries(names).filter(([id, n]) => validId(id) && typeof n === 'string' && n.trim() && n.length <= MAX_NAME).slice(0, MAX_ENTRIES));
   for (const k of ['muted', 'dismissed']) s[k] = (Array.isArray(s[k]) ? s[k] : []).filter(validId).slice(0, MAX_ENTRIES);
+  // Sorties vidéo → prise (voir app/ports.js) et consommation mesurée des écrans
+  const obj = v => v && typeof v === 'object' && !Array.isArray(v) ? v : {};
+  s.outputs = Object.fromEntries(Object.entries(obj(s.outputs))
+    .filter(([k, o]) => validOutput(k) && o && validTarget(o.to)).map(([k, o]) => [k, { to: o.to, user: o.user === true }]).slice(0, MAX_ENTRIES));
+  s.measured = Object.fromEntries(Object.entries(obj(s.measured))
+    .filter(([k, m]) => validId(k) && k.length <= 64 && m && validWatts(m.w)).map(([k, m]) => [k, { w: m.w, at: typeof m.at === 'string' ? m.at : '' }]).slice(0, MAX_ENTRIES));
   return s;
 }
 
@@ -297,7 +307,9 @@ class Core extends EventEmitter {
       if (next.error) throw new Error(String(next.error));
       next.devices = (Array.isArray(next.devices) ? next.devices : []).filter(isActive);
       next.ports = Array.isArray(next.ports) ? next.ports : [];
-      Ports.enrich(next);   // écrans USB‑C reliés à leur prise, puissance par prise, conseils
+      // Écrans USB‑C reliés à leur prise (avec les sorties vidéo déjà connues), puissance par prise, conseils
+      Ports.enrich(next, { outputs: this.settings.outputs, measured: this.settings.measured });
+      this.#learn(next.learned || []);
       this.#applyNames(next);
       next.power = this.#enrichPower(next.power || {});
       const events = this.snapshot ? Core.diff(this.snapshot, next) : [];
@@ -376,7 +388,8 @@ class Core extends EventEmitter {
   // ---------------------------------------------------------------- préférences, noms, éjection
   get prefs() {
     const { names, muted, dismissed } = this.settings;
-    return { ...Object.fromEntries(Object.keys(PREFS).map(k => [k, this.settings[k]])), names, muted, dismissed };
+    const outputs = Object.fromEntries(Object.entries(this.settings.outputs).filter(([, o]) => o.user).map(([k, o]) => [k, o.to]));
+    return { ...Object.fromEntries(Object.keys(PREFS).map(k => [k, this.settings[k]])), names, muted, dismissed, outputs };
   }
 
   setPref(key, value) {
@@ -398,6 +411,59 @@ class Core extends EventEmitter {
     this.#saveSettings();
     this.#republish();
     return this.prefs;
+  }
+
+  // Mémorise les sorties vidéo reconnues sur un indice sûr (jamais à la place d'un choix de l'utilisateur)
+  #learn(learned) {
+    let changed = false;
+    const outputs = { ...this.settings.outputs };
+    for (const [key, to] of learned) {
+      if (!validOutput(key) || !validTarget(to)) continue;
+      const cur = Object.hasOwn(outputs, key) ? outputs[key] : null;
+      if (cur && (cur.user || cur.to === to)) continue;
+      if (!cur && Object.keys(outputs).length >= MAX_ENTRIES) continue;
+      outputs[key] = { to, user: false };
+      changed = true;
+    }
+    if (changed) { this.settings.outputs = outputs; this.#saveSettings(); }
+  }
+
+  // L'utilisateur indique où passe une sortie vidéo (null : laisser PrimaPorts deviner) ; prise d'effet à la collecte suivante
+  setOutput(key, to) {
+    if (!validOutput(key) || (to != null && !validTarget(to))) throw fail('invalid-output');
+    const outputs = { ...this.settings.outputs };
+    if (to == null) delete outputs[key];
+    else {
+      if (!Object.hasOwn(outputs, key) && Object.keys(outputs).length >= MAX_ENTRIES) throw fail('invalid-output');
+      outputs[key] = { to, user: true };
+    }
+    this.settings.outputs = outputs;
+    this.#saveSettings();
+    this.refresh().catch(() => {});
+    return this.prefs;
+  }
+
+  // Consommation d'un modèle d'écran mesurée sur batterie (null : l'oublier) ; prise d'effet à la collecte suivante
+  setMeasured(model, w) {
+    if (!validId(model) || model.length > 64 || (w != null && !validWatts(w))) throw fail('invalid-measure');
+    const measured = { ...this.settings.measured };
+    if (w == null) delete measured[model];
+    else {
+      if (!Object.hasOwn(measured, model) && Object.keys(measured).length >= MAX_ENTRIES) throw fail('invalid-measure');
+      measured[model] = { w: Math.round(w * 10) / 10, at: new Date().toISOString() };
+    }
+    this.settings.measured = measured;
+    this.#saveSettings();
+    this.refresh().catch(() => {});
+    return this.prefs;
+  }
+
+  // Alimentation à l'instant : l'interface l'appelle chaque seconde pendant la mesure de la consommation d'un écran
+  async powerNow() {
+    const r = await this.#ask('power');
+    if (r && r.error) throw new Error(String(r.error));
+    const drawW = Number(r && r.drawW);
+    return { onAC: !!(r && r.onAC), hasBattery: !!(r && r.hasBattery), drawW: Number.isFinite(drawW) && drawW > 0 ? Math.round(drawW * 10) / 10 : null };
   }
 
   #toggle(list, id, on) {

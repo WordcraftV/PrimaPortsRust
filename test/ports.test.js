@@ -254,3 +254,68 @@ test('station nommée par une de ses parties ; écran USB derrière elle ignoré
   const s = enrich(snap([port('c1', 'usb-c', hub('2109', { billboard: true, vids: ['2109', '0BDA'], parts: ['USB-C Dock Audio'] }))], [display('D', 'DEL'), nic('NET', 'c1')]));
   assert.equal(docksOf(s)[0].name, 'USB-C Dock');
 });
+
+// ---------------------------------------------------------------- sorties vidéo apprises, PC portable, consommation
+const laptop = (ports, devices, memory = {}) => { const s = enrich({ ports, devices, power: { usbW: 0, hasBattery: true } }, memory); return s; };
+const on = (d, output) => ({ ...d, output });
+const has = (d, v) => d.info.some(([k, x]) => k === 'note' && x === v);
+const dev = (s, id) => s.devices.find(d => d.id === id);
+const mem = (...outs) => ({ outputs: Object.fromEntries(outs.map(([k, to, user]) => [k, { to, user }])) });
+
+test('écran portable sans trace USB sur un PC portable : prise USB‑C devinée, choisie ou « une prise DisplayPort »', () => {
+  let s = laptop([port('a1', 'usb-a'), port('c1', 'usb-c')], [on(display('D', 'AOC'), 'o1')]);
+  assert.deepEqual([dev(s, 'D').portRef, dev(s, 'D').portType], ['c1', 'usb-c']);
+  assert.ok(has(dev(s, 'D'), 'usbc-dp-probable'));
+  assert.deepEqual(s.learned, [], 'une supposition ne s\'apprend pas');
+  const ports = () => [port('c1', 'usb-c'), port('c2', 'usb-c'), port('c3', 'usb-c', null, 'K')];
+  const key = () => usbDev('K', 'c3', { category: 'storage' });
+  s = laptop(ports(), [on(display('D', 'AOC'), 'o1'), key()]);
+  assert.deepEqual([dev(s, 'D').portRef, dev(s, 'D').portType], [null, 'usb-c']);
+  assert.ok(has(dev(s, 'D'), 'usbc-which') && !has(dev(s, 'D'), 'usbc-dp'));
+  s = laptop(ports(), [on(display('D', 'AOC'), 'o1'), key()], mem(['o1', 'port:c2', true]));
+  assert.equal(dev(s, 'D').portRef, 'c2');
+  assert.ok(has(dev(s, 'D'), 'usbc-dp-user'));
+  s = laptop(ports(), [on(display('D', 'AOC'), 'o1'), key()], mem(['o1', 'other', true]));
+  assert.deepEqual([dev(s, 'D').portRef, dev(s, 'D').portType], [null, 'dp']);
+  assert.ok(has(dev(s, 'D'), 'pc-port'));
+  s = laptop(ports(), [on(display('D', 'AOC'), 'o1'), key()], mem(['o1', 'port:c3', false]));
+  assert.equal(dev(s, 'D').portRef, null, 'une clé est branchée directement sur c3 : l\'écran n\'y est plus');
+  // PC fixe : pas de supposition
+  s = enrich(snap([port('c1', 'usb-c')], [display('D', 'AOC')]));
+  assert.ok(has(dev(s, 'D'), 'usbc-dp'));
+});
+
+test('sortie vidéo apprise sur un indice sûr, puis reconnue pour un écran sans trace USB', () => {
+  let s = laptop([port('c1', 'usb-c', hub('2109', { billboard: true })), port('c2', 'usb-c', hub('413C', { billboard: true }))], [on(display('D', 'DEL'), 'o2'), nic('NET', 'c1')]);
+  assert.deepEqual(s.learned, [['o2', 'port:c2']]);
+  const ports = () => [port('c1', 'usb-c', hub('2109', { billboard: true })), port('c2', 'usb-c')];
+  s = laptop(ports(), [on(display('P', 'AOC'), 'o2'), nic('NET', 'c1')], mem(['o2', 'port:c2', false]));
+  assert.deepEqual([dev(s, 'P').portRef, dev(s, 'P').dock || null], ['c2', null]);
+  assert.ok(has(dev(s, 'P'), 'usbc-dp-known'));
+  s = laptop(ports(), [on(display('P', 'AOC'), 'o2'), nic('NET', 'c1')]);
+  assert.deepEqual([dev(s, 'P').portRef, dev(s, 'P').portType], [null, 'usb-c']);
+  assert.ok(has(dev(s, 'P'), 'usbc-or-dock'));
+  // La station est sur c2 cette fois : la sortie o2 mène à la station
+  s = laptop([port('c1', 'usb-c'), port('c2', 'usb-c', hub('2109', { billboard: true }))], [on(display('P', 'AOC'), 'o2'), nic('NET', 'c2')], mem(['o2', 'port:c2', false]));
+  assert.equal(dev(s, 'P').dock, s.devices.find(d => d.category === 'dock').id);
+});
+
+test("hub générique d'un écran désigné par l'utilisateur : ce n'est plus une station", () => {
+  const l = () => hub('05E3', { billboard: true });
+  let s = laptop([port('c1', 'usb-c', l())], [on(display('D', 'XYZ'), 'o1'), nic('NET', 'c1')]);
+  assert.equal(s.devices.filter(d => d.category === 'dock').length, 1);
+  s = laptop([port('c1', 'usb-c', l())], [on(display('D', 'XYZ'), 'o1'), nic('NET', 'c1')], mem(['o1', 'port:c1', true]));
+  assert.equal(s.devices.filter(d => d.category === 'dock').length, 0);
+  assert.equal(dev(s, 'D').portRef, 'c1');
+  assert.equal(dev(s, 'NET').dock, 'D', "Ethernet de l'écran");
+});
+
+test("consommation mesurée d'un écran : affichée et comptée dans la puissance USB", () => {
+  const measured = { AOC1234: { w: 6.5, at: '2026-12-04T10:00:00Z' } };
+  let s = laptop([port('c1', 'usb-c')], [on(display('D', 'AOC'), 'o1')], { measured });
+  assert.deepEqual(dev(s, 'D').info.find(([k]) => k === 'measured')[1], { w: 6.5, at: '2026-12-04T10:00:00Z' });
+  assert.equal(s.ports[0].watts, 6.5);
+  assert.equal(s.power.usbW, 6.5);
+  s = laptop([port('c1', 'usb-c', null, 'M')], [on(display('D', 'AOC'), 'o1'), usbDev('M', 'c1')], { measured });
+  assert.deepEqual([dev(s, 'D').portRef, s.power.usbW], [null, 7], 'écran sans prise connue : compté quand même');
+});

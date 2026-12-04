@@ -215,9 +215,11 @@ $ids = @{}; foreach ($m in Get-CimInstance -Namespace root\wmi WmiMonitorID) { $
 $sizes = @{}; foreach ($m in Get-CimInstance -Namespace root\wmi WmiMonitorBasicDisplayParams) { $sizes[$m.InstanceName] = $m }
 function Decode($arr) { (($arr | Where-Object { $_ -gt 0 } | ForEach-Object { [char]$_ }) -join '').Trim() }
 $hasUsbC = @($connectors | Where-Object { $_.type -eq 'usb-c' }).Count -gt 0
+# Sortie vidéo du PC (carte graphique + connecteur) qui porte chaque écran
+$outputs = try { [PrimaPorts.Displays]::Outputs() } catch { @{} }
 foreach ($c in Get-CimInstance -Namespace root\wmi WmiMonitorConnectionParams) {
     $t = [int64]$c.VideoOutputTechnology
-    $rawDisplays.Add([ordered]@{ instance = $c.InstanceName; tech = $t })
+    $rawDisplays.Add([ordered]@{ instance = $c.InstanceName; tech = $t; output = $outputs[($c.InstanceName -replace '_0$', '').ToUpper()] })
     # Intégré (LVDS, eDP, UDI intégré, 0x80000000), virtuel (17) ou pas encore initialisé (-2) : ignoré
     if ($t -eq 2147483648 -or $t -eq 4294967294 -or $t -in 6, 11, 13, 17) { continue }
     # « Autre » (-1) arrive sous la forme 4294967295 : trop grand pour [int], il ferait échouer toute l'analyse
@@ -233,6 +235,8 @@ foreach ($c in Get-CimInstance -Namespace root\wmi WmiMonitorConnectionParams) {
         , @('note', $(if ($conn -eq 'dp' -and $hasUsbC) { 'usbc-dp' }))
     )
     $d.portType = $conn
+    $out = $outputs[($c.InstanceName -replace '_0$', '').ToUpper()]
+    if ($out) { $d.output = $out }
 }
 
 # ---------------------------------------------------------------- Bluetooth (appareils connectés)

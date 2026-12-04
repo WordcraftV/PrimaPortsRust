@@ -306,6 +306,9 @@ handle('set-lang', pref => {
 });
 handle('refresh', () => core.refresh());
 handle('net-stats', () => core.netStats());
+handle('power-now', () => core.powerNow());
+handle('set-output', (key, to) => core.setOutput(key, to));
+handle('set-measured', (model, w) => core.setMeasured(model, w));
 handle('set-charger', w => core.setChargerW(w));
 handle('clear-history', () => core.clearHistory());
 handle('set-pref', (key, value) => {

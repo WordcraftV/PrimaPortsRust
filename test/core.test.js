@@ -201,7 +201,7 @@ test('réglages validés', () => {
 
 test('préférences : valeurs par défaut, validation, raccourci désactivé par défaut', () => {
   const core = makeCore({ spawn: fakePowerShell().spawn });
-  assert.deepEqual(core.prefs, { notify: true, notifyPlug: true, notifyAdvice: true, advice: true, shortcut: null, names: {}, muted: [], dismissed: [] });
+  assert.deepEqual(core.prefs, { notify: true, notifyPlug: true, notifyAdvice: true, advice: true, shortcut: null, names: {}, muted: [], dismissed: [], outputs: {} });
   assert.equal(core.setPref('notifyPlug', false).notifyPlug, false);
   assert.equal(core.setPref('shortcut', 'CommandOrControl+Alt+P').shortcut, 'CommandOrControl+Alt+P');
   assert.throws(() => core.setPref('shortcut', 'Ctrl+Alt+Delete'), /invalid-pref/);
@@ -297,6 +297,38 @@ test('débit en direct : compteurs demandés au worker, réponse nettoyée', asy
   core.stop();
 });
 
+test("sorties vidéo apprises, choix de l'utilisateur et consommation des écrans : validés et enregistrés", async () => {
+  const dataDir = tmp();
+  const screen = { id: 'DISPLAY\\AOC1601\\5&1_0', name: 'AOC', category: 'display', connection: 'dp', vendor: 'AOC', output: 'a1b2c3', tags: [], info: [['model', 'AOC1601']] };
+  const hubbed = { ...screen, id: 'DISPLAY\\DEL1\\1_0', vendor: 'DEL', output: 'dd01' };
+  const ports = [{ id: 'C1', type: 'usb-c', usb3: true, link: { vid: '413C', pid: '1', hub: true, billboard: true, selfPowered: true } }];
+  const ps = fakePowerShell((p, line) => {
+    if (line === 'collect') p.reply(snap([screen, hubbed], { ports }));
+    else if (line === 'power') p.reply({ onAC: false, hasBattery: true, drawW: '12.34' });
+  });
+  const core = makeCore({ spawn: ps.spawn, dataDir });
+  core.start();
+  await core.refresh();
+  assert.deepEqual(core.settings.outputs, { dd01: { to: 'port:C1', user: false } }, 'écran Dell reconnu par son hub : sortie apprise');
+  assert.deepEqual(core.prefs.outputs, {}, "appris : pas un choix de l'utilisateur");
+  assert.deepEqual(core.setOutput('a1b2c3', 'other').outputs, { a1b2c3: 'other' });
+  assert.throws(() => core.setOutput('a1b2c3', 'ailleurs'), { code: 'invalid-output' });
+  assert.throws(() => core.setOutput('pas une clé', 'other'), { code: 'invalid-output' });
+  core.setMeasured('AOC1601', 6.44);
+  assert.throws(() => core.setMeasured('AOC1601', 1000), { code: 'invalid-measure' });
+  const s = await core.refresh();
+  const d = s.devices.find(x => x.output === 'a1b2c3');
+  assert.ok(d.info.some(([k, v]) => k === 'note' && v === 'pc-port'));
+  assert.deepEqual(d.info.find(([k]) => k === 'measured')[1].w, 6.4);
+  assert.deepEqual(await core.powerNow(), { onAC: false, hasBattery: true, drawW: 12.3 });
+  core.stop();
+  const again = makeCore({ dataDir });
+  assert.deepEqual(again.settings.outputs.a1b2c3, { to: 'other', user: true });
+  assert.equal(again.settings.measured.AOC1601.w, 6.4);
+  again.setOutput('a1b2c3', null);
+  assert.ok(!('a1b2c3' in again.settings.outputs));
+});
+
 // Test réel : le vrai collecteur, lancé par le vrai PowerShell (CI Windows)
 test('Windows : collecte réelle par worker.ps1', { skip: process.platform !== 'win32', timeout: 120000 }, async () => {
   const core = makeCore({ timeoutMs: 90000 });
@@ -321,5 +353,10 @@ test('Windows : collecte réelle par worker.ps1', { skip: process.platform !== '
     for (const x of n1) assert.match(x.id, /^NET:\{[0-9A-F-]+\}$/);
     const n2 = await core.netStats();
     for (const x of n2) { const a = n1.find(y => y.id === x.id); if (a) assert.ok(x.rx >= a.rx && x.tx >= a.tx); }
+    // Alimentation à l'instant (mesure de la consommation d'un écran) et sorties vidéo des écrans
+    const pw = await core.powerNow();
+    assert.equal(typeof pw.onAC, 'boolean');
+    assert.equal(typeof pw.hasBattery, 'boolean');
+    for (const d of s2.devices.filter(x => x.category === 'display' && x.output)) assert.match(d.output, /^[0-9a-f]{12}$/);
   } finally { core.stop(); }
 });
