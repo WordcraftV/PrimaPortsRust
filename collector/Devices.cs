@@ -3,6 +3,8 @@
 // Compilé à la volée par collect.ps1 (Add-Type, C# 5 : compatible Windows PowerShell 5.1).
 using System;
 using System.Collections.Generic;
+using System.Globalization;
+using System.Net.NetworkInformation;
 using System.Runtime.InteropServices;
 using System.Text;
 
@@ -143,6 +145,139 @@ namespace PrimaPorts
             if (type == TYPE_BYTE) return buf[0];
             if (type == TYPE_BOOL) return buf[0] != 0 ? 1 : 0;
             return fallback;
+        }
+    }
+
+    // Connexion Wi‑Fi en cours (API Wi‑Fi de Windows, service « Configuration automatique WLAN »)
+    public class WifiInfo
+    {
+        public string Ssid;
+        public int Signal;       // qualité du signal, 0 à 100
+        public int Generation;   // 4 (802.11n), 5 (ac), 6 (ax), 7 (be) ; 0 si plus ancienne
+        public int Channel;
+        public int Mhz;          // fréquence centrale du canal
+        public double RxMbps, TxMbps;
+    }
+
+    // Réseau : détails Wi‑Fi et relevé des compteurs de toutes les connexions (débit en direct)
+    public static class Net
+    {
+        [DllImport("wlanapi.dll")] static extern int WlanOpenHandle(uint version, IntPtr reserved, out uint negotiated, out IntPtr handle);
+        [DllImport("wlanapi.dll")] static extern int WlanCloseHandle(IntPtr handle, IntPtr reserved);
+        [DllImport("wlanapi.dll")] static extern void WlanFreeMemory(IntPtr memory);
+        [DllImport("wlanapi.dll")] static extern int WlanQueryInterface(IntPtr handle, ref Guid iface, int opcode, IntPtr reserved, out int size, out IntPtr data, IntPtr valueType);
+        [DllImport("wlanapi.dll")] static extern int WlanGetNetworkBssList(IntPtr handle, ref Guid iface, IntPtr ssid, int bssType, bool securityEnabled, IntPtr reserved, out IntPtr list);
+
+        const int OPCODE_CURRENT_CONNECTION = 7, OPCODE_CHANNEL = 8, BSS_ANY = 3;
+        // WLAN_CONNECTION_ATTRIBUTES : nom du profil (256 caractères) puis WLAN_ASSOCIATION_ATTRIBUTES
+        const int ASSOC = 520, SSID_LEN = ASSOC, SSID = ASSOC + 4, BSSID = ASSOC + 40, PHY = ASSOC + 48, SIGNAL = ASSOC + 56, RX = ASSOC + 60, TX = ASSOC + 64;
+        // WLAN_BSS_LIST : 8 octets d'en-tête puis des WLAN_BSS_ENTRY de 360 octets (BSSID à 40, fréquence à 92)
+        const int BSS_HEADER = 8, BSS_SIZE = 360, BSS_BSSID = 40, BSS_FREQ = 92;
+
+        static IntPtr Open()
+        {
+            uint v; IntPtr h;
+            try { return WlanOpenHandle(2, IntPtr.Zero, out v, out h) == 0 ? h : IntPtr.Zero; }
+            catch (DllNotFoundException) { return IntPtr.Zero; }   // Windows sans Wi‑Fi (serveur)
+        }
+
+        /// <summary>Connexion Wi‑Fi de l'interface {guid}, ou null. details : canal et fréquence (plus lent)</summary>
+        public static WifiInfo Wifi(string guid, bool details)
+        {
+            IntPtr h = Open();
+            if (h == IntPtr.Zero) return null;
+            try { return Query(h, new Guid(guid), details); }
+            catch { return null; }
+            finally { WlanCloseHandle(h, IntPtr.Zero); }
+        }
+
+        static WifiInfo Query(IntPtr h, Guid g, bool details)
+        {
+            int size; IntPtr data;
+            if (WlanQueryInterface(h, ref g, OPCODE_CURRENT_CONNECTION, IntPtr.Zero, out size, out data, IntPtr.Zero) != 0 || data == IntPtr.Zero) return null;
+            var w = new WifiInfo();
+            byte[] bssid = new byte[6];
+            IntPtr ssidCopy = Marshal.AllocHGlobal(36);
+            try
+            {
+                if (size < TX + 4) return null;
+                int len = Math.Min(32, Marshal.ReadInt32(data, SSID_LEN));
+                byte[] raw = new byte[len];
+                Marshal.Copy(new IntPtr(data.ToInt64() + SSID), raw, 0, len);
+                w.Ssid = Encoding.UTF8.GetString(raw);
+                byte[] ssidStruct = new byte[36];
+                Marshal.Copy(new IntPtr(data.ToInt64() + SSID_LEN), ssidStruct, 0, 36);
+                Marshal.Copy(ssidStruct, 0, ssidCopy, 36);
+                Marshal.Copy(new IntPtr(data.ToInt64() + BSSID), bssid, 0, 6);
+                switch (Marshal.ReadInt32(data, PHY)) { case 7: w.Generation = 4; break; case 8: w.Generation = 5; break; case 10: w.Generation = 6; break; case 11: w.Generation = 7; break; }
+                w.Signal = Math.Min(100, Marshal.ReadInt32(data, SIGNAL));
+                w.RxMbps = Math.Round((uint)Marshal.ReadInt32(data, RX) / 1000.0);
+                w.TxMbps = Math.Round((uint)Marshal.ReadInt32(data, TX) / 1000.0);
+                WlanFreeMemory(data); data = IntPtr.Zero;
+                if (!details) return w;
+                if (WlanQueryInterface(h, ref g, OPCODE_CHANNEL, IntPtr.Zero, out size, out data, IntPtr.Zero) == 0 && data != IntPtr.Zero)
+                {
+                    if (size >= 4) w.Channel = Marshal.ReadInt32(data);
+                    WlanFreeMemory(data); data = IntPtr.Zero;
+                }
+                // Fréquence du point d'accès auquel le PC est associé : seule façon de distinguer 5 et 6 GHz
+                IntPtr list;
+                if (WlanGetNetworkBssList(h, ref g, ssidCopy, BSS_ANY, false, IntPtr.Zero, out list) == 0 && list != IntPtr.Zero)
+                {
+                    int n = Marshal.ReadInt32(list, 4);
+                    for (int i = 0; i < n; i++)
+                    {
+                        IntPtr e = new IntPtr(list.ToInt64() + BSS_HEADER + (long)i * BSS_SIZE);
+                        byte[] b = new byte[6];
+                        Marshal.Copy(new IntPtr(e.ToInt64() + BSS_BSSID), b, 0, 6);
+                        bool same = true;
+                        for (int k = 0; k < 6; k++) if (b[k] != bssid[k]) same = false;
+                        if (same) { w.Mhz = Marshal.ReadInt32(e, BSS_FREQ) / 1000; break; }
+                    }
+                    WlanFreeMemory(list);
+                }
+                return w;
+            }
+            finally
+            {
+                if (data != IntPtr.Zero) WlanFreeMemory(data);
+                Marshal.FreeHGlobal(ssidCopy);
+            }
+        }
+
+        /// <summary>
+        /// Relevé de toutes les connexions actives, en JSON : [{ id, rx, tx, linkMbps, signal? }] (octets depuis
+        /// l'activation). L'interface en déduit le débit d'une seconde à l'autre.
+        /// </summary>
+        public static string Samples()
+        {
+            var sb = new StringBuilder("[");
+            IntPtr h = IntPtr.Zero; bool opened = false;
+            try
+            {
+                foreach (var ni in NetworkInterface.GetAllNetworkInterfaces())
+                {
+                    if (ni.OperationalStatus != OperationalStatus.Up || ni.NetworkInterfaceType == NetworkInterfaceType.Loopback || ni.NetworkInterfaceType == NetworkInterfaceType.Tunnel) continue;
+                    IPInterfaceStatistics st;
+                    try { st = ni.GetIPStatistics(); } catch { continue; }
+                    string signal = "";
+                    if (ni.NetworkInterfaceType == NetworkInterfaceType.Wireless80211)
+                    {
+                        if (!opened) { h = Open(); opened = true; }
+                        WifiInfo w = null;
+                        if (h != IntPtr.Zero) { try { w = Query(h, new Guid(ni.Id), false); } catch { } }
+                        if (w != null) signal = ",\"signal\":" + w.Signal.ToString(CultureInfo.InvariantCulture);
+                    }
+                    if (sb.Length > 1) sb.Append(',');
+                    sb.Append("{\"id\":\"NET:").Append(ni.Id.ToUpperInvariant().Replace("\\", "").Replace("\"", ""))
+                      .Append("\",\"rx\":").Append(st.BytesReceived.ToString(CultureInfo.InvariantCulture))
+                      .Append(",\"tx\":").Append(st.BytesSent.ToString(CultureInfo.InvariantCulture))
+                      .Append(",\"linkMbps\":").Append(Math.Round(ni.Speed / 1e6).ToString(CultureInfo.InvariantCulture))
+                      .Append(signal).Append('}');
+                }
+            }
+            finally { if (h != IntPtr.Zero) WlanCloseHandle(h, IntPtr.Zero); }
+            return sb.Append(']').ToString();
         }
     }
 }

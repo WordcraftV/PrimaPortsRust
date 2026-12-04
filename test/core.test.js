@@ -267,6 +267,36 @@ test("éjection : seul un disque USB de l'instantané peut être éjecté, par l
   core.stop();
 });
 
+test('Wi‑Fi et réseau mobile : ni événement ni journal ; partage de connexion USB : un branchement', async () => {
+  const net = (id, connection) => ({ id, category: 'network', name: id, connection, info: [] });
+  const wifi = net('NET:{W}', 'wifi'), cell = net('NET:{C}', 'cellular'), tether = net('NET:{T}', 'usb-tether');
+  const sequence = [snap([mouse]), snap([mouse]), snap([mouse, wifi, cell, tether]), snap([mouse])];
+  const ps = fakePowerShell((p, line) => { if (line === 'collect') p.reply(sequence.shift()); });
+  const core = makeCore({ spawn: ps.spawn });
+  core.start();
+  await wait(20);
+  const events = [];
+  core.on('snapshot', ({ events: e }) => events.push(...e));
+  await core.refresh(); await core.refresh(); await core.refresh();
+  assert.deepEqual(events.map(e => [e.type, e.id]), [['added', tether.id], ['removed', tether.id]]);
+  core.stop();
+});
+
+test('débit en direct : compteurs demandés au worker, réponse nettoyée', async () => {
+  const ps = fakePowerShell((p, line) => {
+    if (line === 'collect') p.reply(snap([mouse]));
+    else if (line === 'netstats') p.reply([{ id: 'NET:{W}', rx: 1200, tx: 300, linkMbps: 866, signal: 71 }, { id: 'NET:{E}', rx: '5', tx: null, linkMbps: 1000 }, { rx: 1 }]);
+  });
+  const core = makeCore({ spawn: ps.spawn });
+  core.start();
+  await core.refresh();
+  assert.deepEqual(await core.netStats(), [
+    { id: 'NET:{W}', rx: 1200, tx: 300, linkMbps: 866, signal: 71 },
+    { id: 'NET:{E}', rx: 5, tx: 0, linkMbps: 1000 },
+  ]);
+  core.stop();
+});
+
 // Test réel : le vrai collecteur, lancé par le vrai PowerShell (CI Windows)
 test('Windows : collecte réelle par worker.ps1', { skip: process.platform !== 'win32', timeout: 120000 }, async () => {
   const core = makeCore({ timeoutMs: 90000 });
@@ -285,5 +315,11 @@ test('Windows : collecte réelle par worker.ps1', { skip: process.platform !== '
     const r = await core.eject('TEST');
     assert.equal(r.ok, false);
     assert.equal(r.code, 13);
+    // Débit en direct : le module réseau C# répond (toutes les connexions actives, compteurs croissants)
+    const n1 = await core.netStats();
+    assert.ok(Array.isArray(n1));
+    for (const x of n1) assert.match(x.id, /^NET:\{[0-9A-F-]+\}$/);
+    const n2 = await core.netStats();
+    for (const x of n2) { const a = n1.find(y => y.id === x.id); if (a) assert.ok(x.rx >= a.rx && x.tx >= a.tx); }
   } finally { core.stop(); }
 });

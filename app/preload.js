@@ -5,6 +5,7 @@ const { contextBridge, ipcRenderer } = require('electron');
 contextBridge.exposeInMainWorld('primaports', {
   getState: () => ipcRenderer.invoke('state'),
   refresh: () => ipcRenderer.invoke('refresh'),
+  netStats: () => ipcRenderer.invoke('net-stats'),
   setCharger: w => ipcRenderer.invoke('set-charger', w),
   clearHistory: () => ipcRenderer.invoke('clear-history'),
   setOpenAtLogin: on => ipcRenderer.invoke('set-open-at-login', on),

@@ -305,6 +305,7 @@ handle('set-lang', pref => {
   return { pref, lang: L.lang };
 });
 handle('refresh', () => core.refresh());
+handle('net-stats', () => core.netStats());
 handle('set-charger', w => core.setChargerW(w));
 handle('clear-history', () => core.clearHistory());
 handle('set-pref', (key, value) => {

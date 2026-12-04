@@ -302,20 +302,51 @@ foreach ($c in $extControllers) {
     if ($vid -and $VENDORS.ContainsKey($vid)) { $d.vendor = $VENDORS[$vid] }
 }
 
-# ---------------------------------------------------------------- Réseau filaire (câble branché)
-foreach ($n in Get-CimInstance -Namespace root/StandardCimv2 MSFT_NetAdapter -Filter 'ConnectorPresent=TRUE AND MediaConnectState=1' -Property Name, InterfaceDescription, PnPDeviceID, DeviceID, NdisPhysicalMedium, ReceiveLinkSpeed, PermanentAddress) {
-    if ($n.NdisPhysicalMedium -in 9, 10, 8) { continue }   # Wi-Fi, Bluetooth, WWAN : sans fil, intégrés
+# ---------------------------------------------------------------- Réseau : câble, Wi‑Fi, réseau mobile, partage de connexion
+# NdisPhysicalMedium : 1 et 9 Wi‑Fi, 8 réseau mobile (4G/5G), 10 Bluetooth. Une carte filaire sans prise physique est
+# virtuelle (VPN, machine virtuelle) : ignorée.
+foreach ($n in Get-CimInstance -Namespace root/StandardCimv2 MSFT_NetAdapter -Filter 'HardwareInterface=TRUE AND MediaConnectState=1' -Property Name, InterfaceDescription, PnPDeviceID, DeviceID, NdisPhysicalMedium, ReceiveLinkSpeed, PermanentAddress, ConnectorPresent) {
+    $medium = [int]$n.NdisPhysicalMedium
+    $kind = if ($medium -in 1, 9) { 'wifi' } elseif ($medium -eq 8) { 'cellular' } elseif ($medium -eq 10) { 'bluetooth-pan' } else { 'wired' }
+    if ($kind -eq 'wired' -and -not $n.ConnectorPresent) { continue }
     $isUsb = "$($n.PnPDeviceID)" -like 'USB*'
+    $conn = switch ($kind) {
+        'wired' {
+            # Téléphone qui partage sa connexion par câble USB (Android, iPhone)
+            if ($isUsb -and "$($n.InterfaceDescription)" -match 'Remote NDIS|RNDIS|Tethering|Apple Mobile Device Ethernet|iPhone') { 'usb-tether' }
+            elseif ($isUsb) { 'ethernet-usb' } else { 'ethernet' }
+        }
+        default { $kind }
+    }
     $mac = ("$($n.PermanentAddress)" -split '(..)' -ne '') -join ':'
-    $d = Add-Device -Id "NET:$($n.DeviceID)" -Category 'network' -Name $n.InterfaceDescription -Connection $(if ($isUsb) { 'ethernet-usb' } else { 'ethernet' }) -Info @(
-        , @('iface', $n.Name)
-        , @('mac', $mac)
-    )
+    $guid = "$($n.DeviceID)".ToUpper()
+    $info = @(, @('iface', $n.Name)) + @(, @('mac', $mac))
+    if ($kind -eq 'wifi') {
+        $w = [PrimaPorts.Net]::Wifi($guid, $true)
+        if ($w) {
+            $info += , @('ssid', $w.Ssid)
+            $info += , @('signal', $w.Signal)
+            if ($w.Generation) { $info += , @('wifiGen', $w.Generation) }
+            $band = if ($w.Mhz -ge 2400 -and $w.Mhz -le 2500) { '2.4' } elseif ($w.Mhz -ge 4900 -and $w.Mhz -le 5900) { '5' } elseif ($w.Mhz -ge 5925 -and $w.Mhz -le 7125) { '6' } elseif (-not $w.Mhz -and $w.Channel -ge 1 -and $w.Channel -le 14) { '2.4' }
+            if ($band) { $info += , @('band', $band) }
+            if ($w.Channel) { $info += , @('channel', $w.Channel) }
+            if ($w.TxMbps) { $info += , @('txRate', $w.TxMbps) }
+        }
+    }
+    $d = Add-Device -Id "NET:$guid" -Category 'network' -Name $n.InterfaceDescription -Connection $conn -Info $info
+    if ($conn -eq 'usb-tether') { $d.nameKey = 'usbTether' }   # « Remote NDIS based Internet Sharing Device » ne dit rien
     $d.speedMbps = [math]::Round($n.ReceiveLinkSpeed / 1e6)
     $pnp = $byId["$($n.PnPDeviceID)".ToUpper()]
-    if ($isUsb) { Set-UsbInfo $d (Find-UsbAttachment $n.PnPDeviceID) }
-    elseif ($extControllers.Count -eq 1 -and $pnp -and $pnp.LocalKnown -and -not $pnp.InLocalMachine) { $d.dock = "DOCK:$($extControllers[0])" }   # carte réseau PCI Express d'une station Thunderbolt
-    else { $d.portType = 'ethernet' }
+    switch ($kind) {
+        'wired' {
+            if ($isUsb) { Set-UsbInfo $d (Find-UsbAttachment $n.PnPDeviceID) }
+            elseif ($extControllers.Count -eq 1 -and $pnp -and $pnp.LocalKnown -and -not $pnp.InLocalMachine) { $d.dock = "DOCK:$($extControllers[0])" }   # carte réseau PCI Express d'une station Thunderbolt
+            else { $d.portType = 'ethernet' }
+        }
+        'wifi' { $d.portType = 'wifi' }
+        'cellular' { $d.portType = 'cellular' }
+        'bluetooth-pan' { $d.portType = 'bluetooth' }
+    }
 }
 
 # ---------------------------------------------------------------- Ce qui est branché directement sur chaque prise

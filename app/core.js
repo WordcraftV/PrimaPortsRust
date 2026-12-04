@@ -260,6 +260,16 @@ class Core extends EventEmitter {
 
   #collect() { return this.#ask('collect'); }
 
+  // Débit en direct : compteurs de toutes les connexions réseau (l'interface le demande chaque seconde, fenêtre ouverte)
+  async netStats() {
+    const r = await this.#ask('netstats');
+    if (r && r.error) throw new Error(String(r.error));
+    return (Array.isArray(r) ? r : []).filter(x => x && typeof x.id === 'string').map(x => ({
+      id: x.id, rx: Number(x.rx) || 0, tx: Number(x.tx) || 0, linkMbps: Number(x.linkMbps) || 0,
+      ...(Number.isFinite(x.signal) ? { signal: x.signal } : {}),
+    }));
+  }
+
   // Envoie une commande au worker ; il répond par un JSON suivi de la ligne de fin, dans l'ordre des demandes
   #ask(line) {
     return new Promise((resolve, reject) => {
@@ -318,9 +328,11 @@ class Core extends EventEmitter {
         ...(d.dock ? { dock: d.dock } : {}),
       };
     };
+    // Wi‑Fi et réseau mobile vont et viennent seuls (veille, changement de réseau) : ce n'est pas un branchement
+    const quiet = d => d.connection === 'wifi' || d.connection === 'cellular';
     return [
-      ...[...after].filter(([id]) => !before.has(id)).map(([, d]) => ev('added', d)),
-      ...[...before].filter(([id]) => !after.has(id)).map(([, d]) => ev('removed', d)),
+      ...[...after].filter(([id, d]) => !quiet(d) && !before.has(id)).map(([, d]) => ev('added', d)),
+      ...[...before].filter(([id, d]) => !quiet(d) && !after.has(id)).map(([, d]) => ev('removed', d)),
     ];
   }
 
