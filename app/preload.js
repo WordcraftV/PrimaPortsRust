@@ -10,6 +10,7 @@ contextBridge.exposeInMainWorld('primaports', {
   setOutput: (key, to) => ipcRenderer.invoke('set-output', key, to || null),
   setMeasured: (model, w) => ipcRenderer.invoke('set-measured', model, w == null ? null : w),
   setCharger: w => ipcRenderer.invoke('set-charger', w),
+  diagnosticLog: () => ipcRenderer.invoke('diagnostic-log'),
   clearHistory: () => ipcRenderer.invoke('clear-history'),
   setOpenAtLogin: on => ipcRenderer.invoke('set-open-at-login', on),
   setTheme: colors => ipcRenderer.invoke('set-theme', colors),

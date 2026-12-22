@@ -7,6 +7,7 @@ using System.Globalization;
 using System.Net.NetworkInformation;
 using System.Runtime.InteropServices;
 using System.Text;
+using System.Threading;
 
 namespace PrimaPorts
 {
@@ -105,6 +106,18 @@ namespace PrimaPorts
             return list;
         }
 
+        /// <summary>
+        /// Version portable : aucun raccourci du menu Démarrer ne déclare PrimaPorts, et Windows ignore alors ses
+        /// notifications. Le nom de l'application est déclaré pour l'utilisateur, comme le prévoit Windows pour les
+        /// programmes sans installation.
+        /// </summary>
+        public static void RegisterNotifications()
+        {
+            const string path = @"Software\Classes\AppUserModelId\fr.primatoria.primaports";
+            using (var k = Microsoft.Win32.Registry.CurrentUser.CreateSubKey(path))
+                if (k != null && k.GetValue("DisplayName") == null) k.SetValue("DisplayName", "PrimaPorts");
+        }
+
         // ------------------------------------------------------------ éjection (« Retirer le périphérique en toute sécurité »)
         [DllImport("cfgmgr32.dll", CharSet = CharSet.Unicode)]
         static extern int CM_Locate_DevNodeW(out int devInst, string instanceId, int flags);
@@ -159,7 +172,15 @@ namespace PrimaPorts
         public double RxMbps, TxMbps;
     }
 
-    // Réseau : détails Wi‑Fi et relevé des compteurs de toutes les connexions (débit en direct)
+    /// <summary>Écran branché : sortie vidéo qui le porte et, s'il est allumé dans le bureau, son affichage</summary>
+    public class ScreenInfo
+    {
+        public string Output;                              // empreinte de la carte graphique et du connecteur
+        public string Gdi;                                 // nom Windows (« \\\\.\\DISPLAY2 »), null si éteint
+        public int W, H, Hz, MaxHz, NativeW, NativeH;      // affichage en cours, fréquence maximale, définition d'origine
+        public int Input = -1;                             // entrée que l'écran dit utiliser (code VCP 60), -1 si inconnue
+    }
+
     // Sortie vidéo du PC qui porte chaque écran (carte graphique + connecteur) : toujours la même prise physique,
     // quel que soit l'écran branché. Empreinte courte (FNV-1a), identique à celle de la version Rust.
     public static class Displays
@@ -167,8 +188,16 @@ namespace PrimaPorts
         [DllImport("user32.dll")] static extern int GetDisplayConfigBufferSizes(uint flags, out uint paths, out uint modes);
         [DllImport("user32.dll")] static extern int QueryDisplayConfig(uint flags, ref uint paths, byte[] pathInfo, ref uint modes, byte[] modeInfo, IntPtr topology);
         [DllImport("user32.dll")] static extern int DisplayConfigGetDeviceInfo(byte[] packet);
+        [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern bool EnumDisplaySettingsW(string device, int mode, byte[] devmode);
+        delegate bool MonitorProc(IntPtr monitor, IntPtr hdc, IntPtr rect, IntPtr data);
+        [DllImport("user32.dll")] static extern bool EnumDisplayMonitors(IntPtr hdc, IntPtr clip, MonitorProc proc, IntPtr data);
+        [DllImport("user32.dll")] static extern bool GetMonitorInfoW(IntPtr monitor, byte[] info);
+        [DllImport("dxva2.dll")] static extern bool GetNumberOfPhysicalMonitorsFromHMONITOR(IntPtr monitor, out uint count);
+        [DllImport("dxva2.dll")] static extern bool GetPhysicalMonitorsFromHMONITOR(IntPtr monitor, uint count, byte[] physical);
+        [DllImport("dxva2.dll")] static extern bool DestroyPhysicalMonitors(uint count, byte[] physical);
+        [DllImport("dxva2.dll")] static extern bool GetVCPFeatureAndVCPFeatureReply(IntPtr physical, byte code, out int type, out uint current, out uint maximum);
         const uint QDC_ALL_PATHS = 1;
-        const int PATH = 72, MODE = 64, TARGET_NAME = 420, ADAPTER_NAME = 276;
+        const int PATH = 72, MODE = 64, TARGET_NAME = 420, ADAPTER_NAME = 276, SOURCE_NAME = 84, PREFERRED_MODE = 80, DEVMODE = 220, MONITORINFOEX = 104, PHYSICAL_MONITOR = 264;
 
         public static string Fingerprint(string text)
         {
@@ -184,10 +213,109 @@ namespace PrimaPorts
             return z >= 0 ? s.Substring(0, z) : s;
         }
 
-        // Identifiant de l'écran (DISPLAY\DELA1B2\5&…, en majuscules) → empreinte de sa sortie vidéo
-        public static Dictionary<string, string> Outputs()
+        static byte[] Packet(int type, int size, byte[] paths, int from)
         {
-            var map = new Dictionary<string, string>();
+            var p = new byte[size];
+            BitConverter.GetBytes(type).CopyTo(p, 0);
+            BitConverter.GetBytes(size).CopyTo(p, 4);
+            Array.Copy(paths, from, p, 8, 12);               // adapterId (8) et id (4) de la source ou de la cible
+            return p;
+        }
+
+        // Nom et affichage d'un écran allumé dans le bureau (chemin actif à la position o)
+        static void ReadMode(ScreenInfo s, byte[] paths, int o)
+        {
+            var src = Packet(1, SOURCE_NAME, paths, o);       // DISPLAYCONFIG_DEVICE_INFO_GET_SOURCE_NAME
+            if (DisplayConfigGetDeviceInfo(src) != 0) return;
+            string gdi = Wide(src, 20, 32);
+            var dm = new byte[DEVMODE];
+            BitConverter.GetBytes((ushort)DEVMODE).CopyTo(dm, 68);
+            if (gdi.Length == 0 || !EnumDisplaySettingsW(gdi, -1, dm)) return;   // ENUM_CURRENT_SETTINGS
+            s.Gdi = gdi;
+            s.W = BitConverter.ToInt32(dm, 172); s.H = BitConverter.ToInt32(dm, 176); s.Hz = s.MaxHz = BitConverter.ToInt32(dm, 184);
+            for (int i = 0; i < 4096 && EnumDisplaySettingsW(gdi, i, dm); i++)
+            {
+                bool interlaced = (BitConverter.ToInt32(dm, 180) & 2) != 0;
+                if (!interlaced && BitConverter.ToInt32(dm, 172) == s.W && BitConverter.ToInt32(dm, 176) == s.H) s.MaxHz = Math.Max(s.MaxHz, BitConverter.ToInt32(dm, 184));
+            }
+            var pref = Packet(3, PREFERRED_MODE, paths, o + 20);   // DISPLAYCONFIG_DEVICE_INFO_GET_TARGET_PREFERRED_MODE
+            if (DisplayConfigGetDeviceInfo(pref) == 0) { s.NativeW = BitConverter.ToInt32(pref, 20); s.NativeH = BitConverter.ToInt32(pref, 24); }
+        }
+
+        static readonly Dictionary<string, int> inputs = new Dictionary<string, int>();
+        /// <summary>
+        /// Entrée que l'écran dit utiliser (DDC/CI, code VCP 60) : lecture seule, par le câble vidéo, une fois par
+        /// branchement. Beaucoup d'écrans portables ne répondent pas. Un pilote peut rester bloqué : deux secondes au plus.
+        /// </summary>
+        public static void ReadInput(string instance, ScreenInfo s)
+        {
+            if (s.Gdi == null) return;
+            int known;
+            if (!inputs.TryGetValue(instance, out known))
+            {
+                int answer = -1; string gdi = s.Gdi;
+                var t = new Thread(() => { try { answer = AskInput(gdi); } catch { } });
+                t.IsBackground = true; t.Start();
+                known = t.Join(2000) ? answer : -1;
+                inputs[instance] = known;
+            }
+            s.Input = known;
+        }
+
+        static int AskInput(string gdi)
+        {
+            var all = new List<IntPtr>();
+            MonitorProc each = (m, hdc, rect, data) => { all.Add(m); return true; };
+            EnumDisplayMonitors(IntPtr.Zero, IntPtr.Zero, each, IntPtr.Zero);
+            GC.KeepAlive(each);
+            foreach (var m in all)
+            {
+                var info = new byte[MONITORINFOEX];
+                BitConverter.GetBytes(MONITORINFOEX).CopyTo(info, 0);
+                if (!GetMonitorInfoW(m, info) || !string.Equals(Wide(info, 40, 32), gdi, StringComparison.OrdinalIgnoreCase)) continue;
+                // Écrans dupliqués : plusieurs écrans derrière un même nom, impossible de savoir lequel répond
+                uint n; var physical = new byte[PHYSICAL_MONITOR];
+                if (!GetNumberOfPhysicalMonitorsFromHMONITOR(m, out n) || n != 1 || !GetPhysicalMonitorsFromHMONITOR(m, 1, physical)) return -1;
+                try
+                {
+                    IntPtr h = IntPtr.Size == 8 ? new IntPtr(BitConverter.ToInt64(physical, 0)) : new IntPtr(BitConverter.ToInt32(physical, 0));
+                    for (int i = 0; i < 2; i++)               // liaison lente et parfois bruitée : un deuxième essai
+                    {
+                        int type; uint current, maximum;
+                        if (GetVCPFeatureAndVCPFeatureReply(h, 0x60, out type, out current, out maximum)) return (int)(current & 0xFFFF);
+                    }
+                }
+                finally { DestroyPhysicalMonitors(1, physical); }
+                return -1;
+            }
+            return -1;
+        }
+
+        /// <summary>Entrée en clair. 1 à 18 : codes normalisés ; 25 et 27 : USB‑C chez Dell, Lenovo, LG…</summary>
+        public static string InputName(int code)
+        {
+            if (code < 0) return null;
+            switch (code & 0xFF)
+            {
+                case 1: return "VGA 1"; case 2: return "VGA 2"; case 3: return "DVI 1"; case 4: return "DVI 2";
+                case 15: return "DisplayPort 1"; case 16: return "DisplayPort 2"; case 17: return "HDMI 1"; case 18: return "HDMI 2";
+                case 25: case 27: return "USB\u2011C";
+                default: return null;
+            }
+        }
+
+        // Identifiant de l'écran (DISPLAY\DELA1B2\5&…, en majuscules) → sa sortie vidéo et son affichage
+        public static Dictionary<string, ScreenInfo> Screens()
+        {
+            var map = ReadScreens();
+            // Écran débranché ou éteint : au retour, son entrée sera redemandée
+            foreach (var id in new List<string>(inputs.Keys)) if (!map.ContainsKey(id) || map[id].Gdi == null) inputs.Remove(id);
+            return map;
+        }
+
+        static Dictionary<string, ScreenInfo> ReadScreens()
+        {
+            var map = new Dictionary<string, ScreenInfo>();
             uint np, nm;
             if (GetDisplayConfigBufferSizes(QDC_ALL_PATHS, out np, out nm) != 0) return map;
             var paths = new byte[np * PATH]; var modes = new byte[nm * MODE];
@@ -207,14 +335,23 @@ namespace PrimaPorts
                 var parts = path.Replace(@"\\?\", "").Split('#');
                 if (parts.Length < 3) continue;
                 string instance = (parts[0] + "\\" + parts[1] + "\\" + parts[2]).ToUpperInvariant();
+                bool active = (BitConverter.ToInt32(paths, o + 68) & 1) != 0;       // DISPLAYCONFIG_PATH_ACTIVE
+                ScreenInfo seen;
+                if (map.TryGetValue(instance, out seen))                              // même écran vu par plusieurs chemins
+                {
+                    if (active && seen.Gdi == null) ReadMode(seen, paths, o);
+                    continue;
+                }
                 var adapter = new byte[ADAPTER_NAME];
                 BitConverter.GetBytes(4).CopyTo(adapter, 0);                         // DISPLAYCONFIG_DEVICE_INFO_GET_ADAPTER_NAME
                 BitConverter.GetBytes(ADAPTER_NAME).CopyTo(adapter, 4);
                 Array.Copy(paths, o + 20, adapter, 8, 8);
                 if (DisplayConfigGetDeviceInfo(adapter) != 0) continue;
                 string adapterPath = Wide(adapter, 20, 128);
-                if (adapterPath.Length == 0 || map.ContainsKey(instance)) continue;
-                map[instance] = Fingerprint(adapterPath + "|" + tech.ToString(CultureInfo.InvariantCulture) + "|" + connector.ToString(CultureInfo.InvariantCulture));
+                if (adapterPath.Length == 0) continue;
+                seen = new ScreenInfo { Output = Fingerprint(adapterPath + "|" + tech.ToString(CultureInfo.InvariantCulture) + "|" + connector.ToString(CultureInfo.InvariantCulture)) };
+                if (active) ReadMode(seen, paths, o);
+                map[instance] = seen;
             }
             return map;
         }

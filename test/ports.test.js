@@ -262,6 +262,21 @@ const has = (d, v) => d.info.some(([k, x]) => k === 'note' && x === v);
 const dev = (s, id) => s.devices.find(d => d.id === id);
 const mem = (...outs) => ({ outputs: Object.fromEntries(outs.map(([k, to, user]) => [k, { to, user }])) });
 
+test('écran en dessous de ses capacités, et entrée USB‑C annoncée par l’écran', () => {
+  const at = (m, extra = []) => {
+    const d = display('D', 'AOC');
+    d.info = [...(d.info || []), ['mode', { w: 2560, h: 1440, hz: 60, maxHz: 144, nativeW: 2560, nativeH: 1440, ...m }], ...extra];
+    return enrich({ ports: [port('c1', 'usb-c')], devices: [d], power: { usbW: 0 } });
+  };
+  const tip = m => { const a = at(m).advice[0]; return a ? [a.key, a.cause, a.now, a.best] : null; };
+  assert.deepEqual(tip({}), ['screen:D', 'hz', '60 Hz', '144 Hz']);
+  assert.deepEqual(tip({ w: 1920, h: 1080 }), ['screen:D', 'size', '1920 × 1080', '2560 × 1440']);
+  assert.equal(tip({ w: 1440, h: 2560, hz: 144 }), null, 'écran pivoté');
+  assert.equal(tip({ hz: 59, maxHz: 60 }), null);
+  const d = dev(at({ hz: 144 }, [['input', 'USB\u2011C']]), 'D');
+  assert.deepEqual([d.portType, d.portRef ?? null, has(d, 'usbc-input')], ['usb-c', null, true]);
+});
+
 test('PC fixe avec un onduleur USB (vu comme une batterie) : son écran reste en DisplayPort', () => {
   const make = power => dev(enrich({ ports: [port('c1', 'usb-c')], devices: [display('D', 'AOC')], power: { usbW: 0, ...power } }), 'D');
   const fixe = make({ hasBattery: true, laptop: false });

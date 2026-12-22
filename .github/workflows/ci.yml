@@ -24,6 +24,8 @@ jobs:
           ELECTRON_SKIP_BINARY_DOWNLOAD: '1'
       - name: Tests (moteur, exports anonymes, textes, collecte réelle)
         run: npm test
+      - name: Interface dans Edge (le moteur de WebView2)
+        run: npm run test:ui
       - name: Collecteur lancé seul (Windows PowerShell 5.1)
         shell: powershell
         run: |
@@ -31,6 +33,25 @@ jobs:
           $s = (& .\collector\collect.ps1) -join '' | ConvertFrom-Json
           if (-not $s.computer.name) { throw 'Collecte vide' }
           "PC : $($s.computer.model) · $(@($s.devices).Count) appareil(s) · $(@($s.ports).Count) prise(s)"
+
+  # À part : une faille publiée du jour au lendemain ne doit pas empêcher de construire l'application.
+  # Outils de fabrication : signalés seulement ; ils ne sont pas dans l'application.
+  security:
+    name: Failles connues
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm audit --package-lock-only --omit=dev
+      - name: Electron, et résumé des outils
+        run: |
+          npm audit --package-lock-only --json > audit.json || true
+          node -e "
+            const v = require('./audit.json').vulnerabilities || {};
+            console.log('Outils de fabrication à surveiller :', Object.keys(v).filter(k => k !== 'electron').join(', ') || 'aucun');
+            if (v.electron) { console.error('Electron a une faille connue :', JSON.stringify(v.electron.via, null, 1)); process.exit(1); }"
 
   build:
     name: Installeur et version portable
@@ -57,6 +78,18 @@ jobs:
             if (-not ($list -match [regex]::Escape("collector\$f"))) { throw "$f absent de app.asar" }
           }
           'Paquet conforme'
+      # Lancée comme par un utilisateur : dossier de données, journal, notifications
+      - name: Version portable, premier lancement
+        shell: powershell
+        run: |
+          $ErrorActionPreference = 'Stop'
+          Start-Process (Get-ChildItem dist/*portable.exe | Select-Object -First 1).FullName -ArgumentList '--hidden'
+          $log = "$env:APPDATA\PrimaPorts\diagnostic.log"
+          for ($i = 0; $i -lt 60 -and -not ((Test-Path $log) -and (Select-String -Path $log -Pattern 'collecte :' -Quiet)); $i++) { Start-Sleep 1 }
+          Get-Process PrimaPorts* -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
+          Get-Content $log -Encoding UTF8
+          if (-not (Select-String -Path $log -Pattern 'collecte :' -Quiet)) { throw 'Aucune collecte au journal' }
+          if (-not (Test-Path 'HKCU:\Software\Classes\AppUserModelId\fr.primatoria.primaports')) { throw 'Notifications non déclarées' }
       - uses: actions/upload-artifact@v4
         with:
           name: PrimaPorts-windows

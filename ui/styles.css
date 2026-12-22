@@ -64,8 +64,12 @@ svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width:
 .live { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; }
 .live em { font-style: normal; }
 .live i { width: 7px; height: 7px; border-radius: 50%; background: var(--line-2); }
-.live.on i { background: var(--led); animation: pulse 2.4s infinite; }
-@keyframes pulse { 0% { box-shadow: 0 0 0 0 var(--led); } 70%, 100% { box-shadow: 0 0 0 6px transparent; } }
+.live.on i { background: var(--led); }
+/* Une onde brève à chaque analyse, puis plus rien : une animation continue ferait redessiner la fenêtre en permanence.
+   Seules l'échelle et l'opacité bougent : la carte graphique s'en charge, sans recalcul de la page */
+.live i { position: relative; }
+.live.on.beat i::after { content: ""; position: absolute; inset: 0; border-radius: 50%; background: var(--led); animation: pulse 1.2s ease-out 1 both; }
+@keyframes pulse { from { transform: scale(1); opacity: .7; } to { transform: scale(2.8); opacity: 0; } }
 .tools { display: flex; gap: 4px; }
 .icon-btn { width: 36px; height: 36px; display: grid; place-items: center; border: 0; border-radius: calc(10px * var(--rk)); background: none; color: var(--ink-2); }
 .icon-btn:hover { background: var(--sunk); color: var(--ink); }
@@ -193,7 +197,7 @@ kbd { font: 11px var(--mono); color: var(--muted); border: 1px solid var(--line-
 .meter { height: 8px; border-radius: calc(8px * var(--rk)); background: var(--sunk); overflow: hidden; }
 .meter i { display: block; height: 100%; border-radius: inherit; background: var(--led); transition: width .6s; }
 .meter.low i { background: var(--amber); }
-.meter.charging i { background-image: linear-gradient(90deg, transparent 0 40%, #ffffff55 50%, transparent 60% 100%); background-size: 200% 100%; animation: charge 2.2s linear infinite; }
+.meter.charging i { background-image: linear-gradient(90deg, transparent 0 40%, #ffffff55 50%, transparent 60% 100%); background-size: 200% 100%; animation: charge 2.2s linear 3; }
 @keyframes charge { from { background-position: 100% 0; } to { background-position: -100% 0; } }
 .kv { display: grid; gap: 0; margin: 0; }
 .kv div { display: flex; justify-content: space-between; gap: 12px; padding: 7px 0; border-top: 1px solid var(--line); font-size: 13px; }
@@ -208,6 +212,10 @@ kbd { font: 11px var(--mono); color: var(--muted); border: 1px solid var(--line-
 .timeline b { font-weight: 550; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; display: block; }
 .timeline span { color: var(--muted); font-size: 12px; }
 .timeline time { color: var(--muted); font-size: 12px; }
+.log-tools { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 12px; }
+.log-tools[hidden] { display: none; }
+.log-tools .search { flex: 1 1 180px; width: auto; }
+.log-tools .seg button { padding: 4px 10px; }
 .timeline li.none { display: block; color: var(--muted); }
 
 /* ------------------------------------------------------------ toasts */
@@ -435,3 +443,11 @@ kbd { font: 11px var(--mono); color: var(--muted); border: 1px solid var(--line-
 .me-steps li.ok { color: var(--led); }
 .me-bar { height: 6px; border-radius: 3px; background: var(--sunk); overflow: hidden; }
 .me-bar i { display: block; height: 100%; background: var(--focus); transition: width .9s linear; }
+
+/* Fenêtre étroite : les boutons en double s'effacent (le menu « … » ouvre « Personnaliser », où
+   se trouve aussi le thème) pour ne pas passer sous ceux de la fenêtre */
+@media (max-width: 560px) {
+  #customizeBtn, #themeBtn, .live em { display: none; }
+  .bar-in { gap: 10px; }
+}
+@media (max-width: 460px) { .machine { visibility: hidden; } }

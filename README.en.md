@@ -38,7 +38,7 @@ window: one glance tells you **which port is in use, by what, at what speed and 
 - **Your devices**: rename them ("Photo drive"), silence a chatty device, safely eject a USB drive from its details (PrimaPorts tells you which program is blocking, if any).
 - **Bluetooth**: only devices that are actually connected are shown, with their battery level when they report it.
 - **Power**: power drawn from the charger, battery charging rate, PC consumption measured on battery, battery capacity and voltage.
-- **Real time**: a device appears as soon as it is plugged in and disappears as soon as it is removed. The activity log keeps track of every connection.
+- **Real time**: a device appears as soon as it is plugged in and disappears as soon as it is removed. The activity log keeps track of every connection, with search, filter and export.
 - **Unobtrusive**: closing the window sends it to the system tray. PrimaPorts keeps watching and shows a Windows notification for every connection.
 - **Your style**: six ready-made styles (Prima, Office, Neon, Retro, Candy, Night) or fine-tuning: light, dark or automatic mode, 8 accent colors or any color, 4 ambiances, 4 icon packs (Outline, Duo, Colors, Emoji), 4 logos (also used for the tray icon), corners, density and font.
 - **Bilingual**: English and French interface, following your Windows language or your own choice.
@@ -87,6 +87,8 @@ PrimaPorts runs **entirely offline**: no internet connection, no telemetry, no a
 
 **Wi‑Fi**: Windows 11 (24H2 and later) only shares the network name and signal with apps allowed to use location. PrimaPorts only asks for them when you click "Show name and signal" in the Wi‑Fi details, and never reads your position.
 The activity log and settings stay on your PC, in `%APPDATA%\PrimaPorts`.
+
+**Reporting a problem?** The **…** menu → **Diagnostic file** saves PrimaPorts' technical log (crashes, errors, durations) and the state of the PC. It is always anonymous and nothing is sent: you attach it yourself.
 
 Before sharing an export on a forum, tick **Anonymous exports** in the **…** menu: the PC name, serial numbers, MAC and Bluetooth addresses, Bluetooth device names (often "Firstname's iPhone"), phone, volume, Wi‑Fi network and connection names, and the names you gave your devices are removed.
 
@@ -147,5 +149,5 @@ On every push to GitHub, continuous integration (`.github/workflows/ci.yml`) run
 | `collector/worker.ps1` · `watcher.ps1` | Long-running collector (it receives the code above from the app) and connection event listener. |
 | `ui/privacy.js` | Anonymous exports. |
 | `ui/style.js` | Customization: ready-made styles, colors, ambiances, icon and logo packs. |
-| `test/` | Tests (`npm test`). |
+| `test/` | Tests (`npm test`, and `npm run test:ui` for the interface in Edge). |
 | `build/` | Icons and the script that generates them (`python build/make-icons.py`). |

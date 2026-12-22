@@ -80,6 +80,7 @@ foreach ($hub in $lanes | Where-Object { $_.HubIsRoot -and $_.UserConnectable -a
             usb3 = @($g | Where-Object PortSupportsUsb3).Count -gt 0
             # 10 Gbit/s ou plus constaté : un appareil branché y fonctionne en SuperSpeedPlus
             ssPlus = @($g | Where-Object { $_.Connected -and $_.SuperSpeedPlus }).Count -gt 0
+            seenMbps = ($g | Where-Object { $_.Connected -and $_.SspMbps -gt 10000 } | Select-Object -First 1).SspMbps   # USB 3.2 Gen 2x2
             n = $null; deviceId = $null
             link = $null   # ce qui est branché directement sur la prise (rempli plus bas)
         }
@@ -128,7 +129,7 @@ function Set-UsbInfo($Device, $Att) {
     if ($Att.selfHub) { $Device.poweredByHub = $true }
     if ($Att.dock) { $Device.dock = "DOCK:$($Att.dock)" }
     if ($l.Connected) {
-        $Device.speedMbps = switch ([int]$l.Speed) { 0 { 1.5 } 1 { 12 } 2 { 480 } 3 { if ($l.SuperSpeedPlus) { 10000 } else { 5000 } } }
+        $Device.speedMbps = switch ([int]$l.Speed) { 0 { 1.5 } 1 { 12 } 2 { 480 } 3 { if ($l.SspMbps) { $l.SspMbps } elseif ($l.SuperSpeedPlus) { 10000 } else { 5000 } } }
         # Vitesse dont l'appareil est capable, quand Windows la connaît (sert à repérer une prise, un câble ou un hub trop lent)
         $Device.capableMbps = if ($l.SuperSpeedPlusCapable) { 10000 } elseif ($l.SuperSpeedCapable) { 5000 } else { $null }
         if ($l.MaxPowerMa -ge 0) {
@@ -215,11 +216,14 @@ $ids = @{}; foreach ($m in Get-CimInstance -Namespace root\wmi WmiMonitorID) { $
 $sizes = @{}; foreach ($m in Get-CimInstance -Namespace root\wmi WmiMonitorBasicDisplayParams) { $sizes[$m.InstanceName] = $m }
 function Decode($arr) { (($arr | Where-Object { $_ -gt 0 } | ForEach-Object { [char]$_ }) -join '').Trim() }
 $hasUsbC = @($connectors | Where-Object { $_.type -eq 'usb-c' }).Count -gt 0
-# Sortie vidéo du PC (carte graphique + connecteur) qui porte chaque écran
-$outputs = try { [PrimaPorts.Displays]::Outputs() } catch { @{} }
+# Sortie vidéo du PC (carte graphique + connecteur) qui porte chaque écran, et affichage en cours
+$screens = try { [PrimaPorts.Displays]::Screens() } catch { @{} }
 foreach ($c in Get-CimInstance -Namespace root\wmi WmiMonitorConnectionParams) {
     $t = [int64]$c.VideoOutputTechnology
-    $rawDisplays.Add([ordered]@{ instance = $c.InstanceName; tech = $t; output = $outputs[($c.InstanceName -replace '_0$', '').ToUpper()] })
+    $key = ($c.InstanceName -replace '_0$', '').ToUpper(); $sc = $screens[$key]
+    if ($sc -and $t -in 5, 10, 18) { try { [PrimaPorts.Displays]::ReadInput($key, $sc) } catch { } }
+    $mode = if ($sc -and $sc.W -gt 0) { [ordered]@{ w = $sc.W; h = $sc.H; hz = $sc.Hz; maxHz = $sc.MaxHz; nativeW = $sc.NativeW; nativeH = $sc.NativeH } }
+    $rawDisplays.Add([ordered]@{ instance = $c.InstanceName; tech = $t; output = $sc.Output; input = $(if ($sc -and $sc.Input -ge 0) { $sc.Input }); mode = $mode })
     # Intégré (LVDS, eDP, UDI intégré, 0x80000000), virtuel (17) ou pas encore initialisé (-2) : ignoré
     if ($t -eq 2147483648 -or $t -eq 4294967294 -or $t -in 6, 11, 13, 17) { continue }
     # « Autre » (-1) arrive sous la forme 4294967295 : trop grand pour [int], il ferait échouer toute l'analyse
@@ -233,10 +237,11 @@ foreach ($c in Get-CimInstance -Namespace root\wmi WmiMonitorConnectionParams) {
         , @('serial', ((Decode $m.SerialNumberID) -replace '^0$', ''))
         , @('made', $(if ($m.YearOfManufacture) { [ordered]@{ year = [int]$m.YearOfManufacture; week = [int]$m.WeekOfManufacture } }))
         , @('note', $(if ($conn -eq 'dp' -and $hasUsbC) { 'usbc-dp' }))
+        , @('mode', $mode)
+        , @('input', $(if ($sc) { [PrimaPorts.Displays]::InputName($sc.Input) }))
     )
     $d.portType = $conn
-    $out = $outputs[($c.InstanceName -replace '_0$', '').ToUpper()]
-    if ($out) { $d.output = $out }
+    if ($sc.Output) { $d.output = $sc.Output }
 }
 
 # ---------------------------------------------------------------- Bluetooth (appareils connectés)
@@ -398,8 +403,16 @@ foreach ($c in $connectors) {
 $ps = [System.Windows.Forms.SystemInformation]::PowerStatus
 $onAC = "$($ps.PowerLineStatus)" -eq 'Online'
 $hasBattery = "$($ps.BatteryChargeStatus)" -notmatch 'NoSystemBattery'
-$st = Get-CimInstance -Namespace root\wmi BatteryStatus | Select-Object -First 1
-$fullMWh = (Get-CimInstance -Namespace root\wmi BatteryFullChargedCapacity | Select-Object -First 1).FullChargedCapacity
+# Certains portables ont deux batteries : énergies et puissances s'additionnent, la tension est celle de la batterie qui travaille
+$bats = @(Get-CimInstance -Namespace root\wmi BatteryStatus)
+$working = $bats | Where-Object { $_.ChargeRate -or $_.DischargeRate } | Select-Object -First 1
+$st = [pscustomobject]@{
+    Charging = @($bats | Where-Object Charging).Count -gt 0
+    ChargeRate = ($bats | Measure-Object ChargeRate -Sum).Sum; DischargeRate = ($bats | Measure-Object DischargeRate -Sum).Sum
+    RemainingCapacity = ($bats | Measure-Object RemainingCapacity -Sum).Sum
+    Voltage = $(if ($working) { $working.Voltage } elseif ($bats.Count) { $bats[0].Voltage })
+}
+$fullMWh = (Get-CimInstance -Namespace root\wmi BatteryFullChargedCapacity | Measure-Object FullChargedCapacity -Sum).Sum
 $chargeW = if ($st.Charging -and $st.ChargeRate) { [math]::Round($st.ChargeRate / 1000, 1) } else { $null }
 $drawW = if (-not $onAC -and $st.DischargeRate) { [math]::Round($st.DischargeRate / 1000, 1) } else { $null }
 $usbW = 0.0; foreach ($x in $devices) { if ($null -ne $x.watts -and -not $x.poweredByHub) { $usbW += $x.watts } }
@@ -441,7 +454,7 @@ if (-not $global:PP_Computer) {
         lanes    = @($lanes | ForEach-Object { [ordered]@{
                 hub = $_.HubInstanceId; root = $_.HubIsRoot; port = $_.Port; user = $_.UserConnectable; typeC = $_.TypeC
                 usb3 = $_.PortSupportsUsb3; companion = $_.CompanionPort; connected = $_.Connected; speed = $_.Speed
-                ssPlus = $_.SuperSpeedPlus; ssCap = $_.SuperSpeedCapable; sspCap = $_.SuperSpeedPlusCapable; vid = ('{0:X4}' -f $_.Vid); pid = ('{0:X4}' -f $_.Pid); isHub = $_.IsHub
+                ssPlus = $_.SuperSpeedPlus; sspMbps = $_.SspMbps; ssCap = $_.SuperSpeedCapable; sspCap = $_.SuperSpeedPlusCapable; vid = ('{0:X4}' -f $_.Vid); pid = ('{0:X4}' -f $_.Pid); isHub = $_.IsHub
                 ma = $_.MaxPowerMa; self = $_.SelfPowered; ext = $extRoot.ContainsKey($_.HubInstanceId.ToUpper()) } })
         displays = $rawDisplays
     }

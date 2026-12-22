@@ -8,6 +8,7 @@ const path = require('path');
 const { EventEmitter } = require('events');
 const { PassThrough, Writable } = require('stream');
 const { Core, POWERSHELL } = require('../app/core');
+const { Log } = require('../app/log');
 
 const COLLECTOR = path.join(__dirname, '..', 'collector');
 const tmp = () => fs.mkdtempSync(path.join(os.tmpdir(), 'primaports-test-'));
@@ -99,10 +100,10 @@ test('détecte les branchements et débranchements, et enregistre le journal de 
   await core.refresh();
   assert.deepEqual(events.map(e => [e.type, e.id]), [['added', disk.id], ['removed', mouse.id]]);
   core.stop();
-  await wait(50);   // une écriture asynchrone éventuellement en cours se termine
+  // Une écriture éventuellement en cours se termine, sans laisser de copie temporaire
+  await until(() => !fs.existsSync(core.historyFile + '.tmp'), 'écriture terminée');
   const saved = JSON.parse(fs.readFileSync(core.historyFile, 'utf8'));
   assert.equal(saved.length, 2);
-  assert.ok(!fs.existsSync(core.historyFile + '.tmp'));
 });
 
 test('une collecte bloquée échoue au bout du délai et le collecteur est relancé', async () => {
@@ -412,6 +413,26 @@ test('détails du Wi‑Fi : lus fenêtre ouverte, demandés à Windows seulement
   core.stop();
 });
 
+test('journal de diagnostic : plantages, collectes, taille bornée, rien de personnel', async () => {
+  const dir = tmp(), log = new Log(dir);
+  assert.equal(log.clean, true, 'première session');
+  log.write(`échec dans ${path.join(os.homedir(), 'x')}\nsuite`);
+  assert.match(log.read(), /^\S+Z échec dans ~.x suite\n$/);
+  assert.equal(new Log(dir).clean, false, "pas d'arrêt normal");
+  log.stop();
+  assert.equal(new Log(dir).clean, true);
+  for (let i = 0; i < 4000; i++) log.write('x'.repeat(100));
+  assert.ok(log.read().length < 2 * 128 * 1024 + 1000);
+  // Le moteur y note ses collectes : des nombres, aucun nom d'appareil
+  const ps = fakePowerShell((p, line) => { if (line === 'collect') p.reply(snap([mouse, disk])); });
+  const core = makeCore({ spawn: ps.spawn });
+  core.start();
+  await core.refresh();
+  core.stop();
+  assert.match(core.log.read(), /collecte : 2 appareils, 0 prises/);
+  assert.ok(!core.log.read().includes('Souris'));
+});
+
 // Test réel : le vrai collecteur, lancé par le vrai PowerShell (CI Windows)
 test('Windows : collecte réelle par worker.ps1', { skip: process.platform !== 'win32', timeout: 120000 }, async () => {
   const core = makeCore({ timeoutMs: 90000 });
@@ -442,5 +463,7 @@ test('Windows : collecte réelle par worker.ps1', { skip: process.platform !== '
     assert.equal(typeof pw.onAC, 'boolean');
     assert.equal(typeof pw.hasBattery, 'boolean');
     for (const d of s2.devices.filter(x => x.category === 'display' && x.output)) assert.match(d.output, /^[0-9a-f]{12}$/);
+    for (const m of (s2.diagnostic.displays || []).map(x => x.mode).filter(Boolean)) assert.ok(m.w > 0 && m.maxHz >= m.hz, JSON.stringify(m));
+    assert.match(core.log.read(), /collecte : \d+ appareils, \d+ prises/);
   } finally { core.stop(); }
 });

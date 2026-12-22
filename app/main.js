@@ -142,6 +142,12 @@ function createWindow() {
   });
   win.on('show', () => core.setWindowOpen(true));
   win.on('hide', () => core.setWindowOpen(false));
+  win.on('minimize', () => core.setWindowOpen(false));
+  for (const ev of ['restore', 'maximize', 'focus']) win.on(ev, () => core.setWindowOpen(true));
+  win.webContents.on('render-process-gone', (_e, d) => {
+    core.log.write(`interface arrêtée : ${d.reason} (${d.exitCode})`);
+    if (!quitting && d.reason !== 'clean-exit') win.reload();
+  });
   win.on('blur', () => { lastBlur = Date.now(); });
 }
 
@@ -249,12 +255,17 @@ function initCore() {
     // Notification Windows quand la fenêtre n'est pas sous les yeux
     if (!win?.isVisible() || !win.isFocused()) notifyEvents(payload);
   });
+  core.log.write(`démarrage ${app.getVersion()} · Windows ${require('os').release()}${START_HIDDEN ? ' · caché' : ''}`);
+  if (!core.log.clean) core.log.write("la session précédente ne s'est pas terminée normalement (plantage, processus arrêté ou extinction de Windows)");
+  process.on('uncaughtExceptionMonitor', e => core.log.write(`PLANTAGE ${(e && e.stack) || e}`));
+  process.on('unhandledRejection', e => core.log.write(`erreur non traitée : ${(e && e.message) || e}`));
   core.on('error', () => { /* le collecteur redémarre seul ; l'interface affiche l'erreur à la demande */ });
 }
 
 function startCore() {
   core.setWindowOpen(!START_HIDDEN);
   core.start();
+  if (process.env.PORTABLE_EXECUTABLE_FILE) core.registerNotifications();
 
   // Filet de sécurité : Bluetooth et réseau ne déclenchent pas toujours d'événement Windows
   const tick = () => {
@@ -316,12 +327,13 @@ handle('power-now', () => core.powerNow());
 handle('set-output', (key, to) => core.setOutput(key, to));
 handle('set-measured', (model, w) => core.setMeasured(model, w));
 handle('set-charger', w => core.setChargerW(w));
+handle('diagnostic-log', () => core.log.read());
 handle('clear-history', () => core.clearHistory());
 handle('set-pref', (key, value) => {
   if (key === 'shortcut') {
     const old = core.settings.shortcut;
     const prefs = core.setPref(key, value);   // valide la valeur avant de toucher aux raccourcis
-    if (!applyShortcut(value)) { core.setPref('shortcut', old); throw new Error('shortcut-taken'); }
+    if (!applyShortcut(value)) { core.setPref('shortcut', old); core.log.write('raccourci refusé : déjà pris par un autre programme'); throw new Error('shortcut-taken'); }
     return prefs;
   }
   return core.setPref(key, value);
@@ -374,7 +386,7 @@ handle('save-file', async ({ name, content, filters } = {}) => {
 // ------------------------------------------------------------------ cycle de vie
 app.on('second-instance', showWindow);
 app.on('before-quit', () => { quitting = true; core?.stop(); });
-app.on('will-quit', () => globalShortcut.unregisterAll());
+app.on('will-quit', () => { globalShortcut.unregisterAll(); core?.log.stop(); });
 app.on('window-all-closed', e => e.preventDefault());
 
 app.whenReady().then(() => {

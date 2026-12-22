@@ -66,6 +66,7 @@ const $ = s => document.querySelector(s);
 const state = {
   snap: null, history: [], q: '', open: new Set(), fresh: new Set(), langPref: 'auto', openAtLogin: false, dirty: false,
   prefs: { notify: true, notifyPlug: true, notifyAdvice: true, advice: true, shortcut: null, names: {}, muted: [], dismissed: [] },
+  lq: '', logKind: 'all',  // recherche et filtre du journal
   renaming: null,          // appareil en cours de renommage (la liste n'est pas redessinée pendant la saisie)
   ejecting: new Set(),
 };
@@ -80,6 +81,9 @@ function when(iso) {
   return L.t('log.date', { date, time: time(iso) });
 }
 const time = iso => new Date(iso).toLocaleTimeString(L.locale, { hour: '2-digit', minute: '2-digit' });
+// Fenêtre que personne ne voit : cachée, ou réduite (WebView2 ne le signale pas toujours à la page)
+let minimized = false;
+const asleep = () => document.hidden || minimized;
 const HISTORY_MAX = 500;   // même limite que le journal enregistré par le moteur
 const portOf = (d, ports = state.snap?.ports) => ports?.find(p => p.id === d.portRef) || (d.portType ? { type: d.portType } : null);
 const portName = (d, ports) => L.portLabel(portOf(d, ports)) || L.connLabel(d.connection);
@@ -138,7 +142,7 @@ function render() {
   const s = state.snap;
   if (!s) return;
   // Fenêtre cachée dans la zone de notification : on redessinera au retour
-  if (document.hidden) { state.dirty = true; return; }
+  if (asleep()) { state.dirty = true; return; }
   state.dirty = false;
   $('#machine').textContent = `${s.computer.name} · ${s.computer.model || ''}`;
   // Heure de la dernière analyse, au survol de « En direct »
@@ -280,6 +284,8 @@ function row(d) {
       : `<span class="chip soft">${esc(L.rate(d.speedMbps))}</span>`);
   }
   if (d.watts != null && d.category !== 'power') facts.push(`<span class="chip soft ${tip?.kind === 'power' ? 'warn' : ''}" title="${esc(tip?.kind === 'power' ? tipText : L.t('dev.maxPower'))}">${L.num(d.watts)} W</span>`);
+  const shown = d.category === 'display' && infoOf(d, 'mode');
+  if (shown) facts.push(`<span class="chip soft ${tip?.kind === 'screen' ? 'warn' : ''}" title="${esc(tip?.kind === 'screen' ? tipText : L.t('info.mode'))}">${tip?.kind === 'screen' ? icon('warn') : ''}${esc(L.mode(shown))}</span>`);
   if (d.category === 'dock') facts.push(`<span class="chip soft">${esc(dockSummary(d))}</span>`);
   if (d.battery != null) facts.push(`<span class="chip soft" title="${esc(L.t('dev.battery'))}">${icon('battery')}${d.battery} %</span>`);
   if (isMuted(d.id)) facts.push(`<span class="chip soft" title="${esc(L.t('dev.muted'))}" aria-label="${esc(L.t('dev.muted'))}">${icon('bellOff')}</span>`);
@@ -303,15 +309,15 @@ function row(d) {
 
 // ------------------------------------------------------------------ débit en direct
 // Les compteurs de chaque connexion sont relevés toutes les secondes, seulement quand la fenêtre est affichée ;
-// le débit est l'écart entre deux relevés. Une minute d'historique par connexion, pour le graphique de la fiche.
+// (toutes les 3 secondes quand une autre application est au premier plan) ; le débit est l'écart entre deux relevés. Une minute d'historique par connexion, pour le graphique de la fiche.
 const NET_SPAN = 60;
 const net = new Map();   // id → { last: { t, rx, tx }, down: [bit/s], up: [bit/s], signal }
-let netTimer = null, netBusy = false;
+let netTimer = null, netBusy = false, netSkip = 0;
 const infoOf = (d, key) => { const x = (d.info || []).find(([k]) => k === key); return x ? x[1] : null; };
-const netWanted = () => !document.hidden && typeof api.netStats === 'function' && !!state.snap && state.snap.devices.some(d => d.category === 'network');
+const netWanted = () => !asleep() && typeof api.netStats === 'function' && !!state.snap && state.snap.devices.some(d => d.category === 'network');
 function syncNetPolling() {
   const want = netWanted();
-  if (want && !netTimer) { netTimer = setInterval(pollNet, 1000); pollNet(); }
+  if (want && !netTimer) { netTimer = setInterval(() => { if (document.hasFocus() || ++netSkip % 3 === 0) pollNet(); }, 1000); pollNet(); }
   else if (!want && netTimer) { clearInterval(netTimer); netTimer = null; net.clear(); }   // au retour, on repart de zéro
 }
 async function pollNet() {
@@ -326,9 +332,10 @@ async function pollNet() {
       const dt = n.last ? (now - n.last.t) / 1000 : 0;
       // Compteurs remis à zéro (carte réactivée) : on attend le relevé suivant
       if (n.last && dt > 0.2 && x.rx >= n.last.rx && x.tx >= n.last.tx) {
-        n.down.push((x.rx - n.last.rx) * 8 / dt);
-        n.up.push((x.tx - n.last.tx) * 8 / dt);
-        if (n.down.length > NET_SPAN) { n.down.shift(); n.up.shift(); }
+        const down = (x.rx - n.last.rx) * 8 / dt, up = (x.tx - n.last.tx) * 8 / dt;
+        // Un point par seconde sur le graphique, même quand les relevés s'espacent
+        for (let i = Math.min(NET_SPAN, Math.max(1, Math.round(dt))); i > 0; i--) { n.down.push(down); n.up.push(up); }
+        n.down.splice(0, n.down.length - NET_SPAN); n.up.splice(0, n.up.length - NET_SPAN);
       }
       n.last = { t: now, rx: x.rx, tx: x.tx };
       n.signal = x.signal;
@@ -611,12 +618,28 @@ async function saveCharger(value) {
   renderPower(state.snap.power);
 }
 
+// Les anciens événements (version 1.0) ont une prise déjà sous forme de texte
+const eventPort = e => typeof e.port === 'string' ? e.port : L.portLabel(e.port) || L.connLabel(e.connection);
+// Événements retenus par la recherche et le filtre du journal
+function shownEvents() {
+  const words = state.lq.split(/\s+/).filter(Boolean);
+  return state.history.filter(e => {
+    if (state.logKind !== 'all' && e.type !== state.logKind) return false;
+    if (!words.length) return true;
+    const hay = [nameOf(e), L.originalName(e), L.category(e.category), eventPort(e), L.t('ev.' + e.type), new Date(e.time).toLocaleDateString(L.locale, { day: 'numeric', month: 'long', year: 'numeric' })].join(' ').toLowerCase();
+    return words.every(w => hay.includes(w));
+  });
+}
 function renderHistory() {
   const el = $('#history');
+  $('#logTools').hidden = !state.history.length;
+  document.querySelector('[data-export="log"]').hidden = !state.history.length;
+  for (const b of document.querySelectorAll('[data-log]')) b.setAttribute('aria-checked', String(b.dataset.log === state.logKind));
   if (!state.history.length) { setHtml(el, `<li class="none">${L.t('log.empty')}</li>`); return; }
-  setHtml(el, state.history.slice(0, 40).map(e => {
-    // Les anciens événements (version 1.0) ont une prise déjà sous forme de texte
-    const port = typeof e.port === 'string' ? e.port : L.portLabel(e.port) || L.connLabel(e.connection);
+  const list = shownEvents();
+  if (!list.length) { setHtml(el, `<li class="none">${L.t('log.noResult')}</li>`); return; }
+  setHtml(el, list.slice(0, state.lq || state.logKind !== 'all' ? HISTORY_MAX : 40).map(e => {
+    const port = eventPort(e);
     return `<li class="${e.type}"><i class="dot"></i>
       <span><b>${esc(nameOf(e))}</b><span>${esc(L.t('ev.' + e.type))}${port ? ' · ' + esc(port) : ''}</span></span>
       <time datetime="${esc(e.time)}" title="${esc(new Date(e.time).toLocaleString(L.locale))}">${esc(when(e.time))}</time></li>`;
@@ -638,9 +661,11 @@ async function load() {
   try {
     const s = await api.getState();
     state.snap = s.snapshot; state.history = s.history; state.openAtLogin = s.openAtLogin; state.langPref = s.langPref;
+    state.version = s.version;
     if (s.prefs) state.prefs = s.prefs;
     L = I18N.create(s.lang);
     $('#live').classList.add('on');
+    beat();
     syncLoginItem();
     applyLang();
     // Laisse la fenêtre s'ajuster à la hauteur réelle du contenu (premier lancement)
@@ -660,13 +685,22 @@ async function refresh() {
   finally { btn.classList.remove('spin'); }
 }
 
+// Voyant « En direct » : une onde à chaque analyse, immobile le reste du temps
+function beat() {
+  const el = $('#live');
+  el.classList.remove('beat');
+  void el.offsetWidth; // relance l'animation
+  el.classList.add('beat');
+}
+
 api.onSnapshot(({ snapshot, events, prefs }) => {
+  beat();
   if (prefs) state.prefs = prefs;   // surnom passé avec l'appareil sur une autre prise
   state.snap = snapshot;
   if (events.length) {
     state.history = events.concat(state.history).slice(0, HISTORY_MAX);
     events.forEach(e => { if (e.type === 'added') state.fresh.add(e.id); });
-    if (!document.hidden) {
+    if (!asleep()) {
       // Appareils silencieux : ni notification ni bulle ; un conseil s'ajoute au branchement
       const docks = events.filter(x => x.category === 'dock');
       const inDock = e => docks.some(k => k.id === e.dock && k.type === e.type);
@@ -681,13 +715,16 @@ api.onSnapshot(({ snapshot, events, prefs }) => {
   }
   render();
 });
-document.addEventListener('visibilitychange', () => { if (!document.hidden && state.dirty) render(); syncNetPolling(); });
+const wake = () => { if (!asleep() && state.dirty) render(); syncNetPolling(); };
+document.addEventListener('visibilitychange', wake);
+api.onMinimized?.(on => { minimized = on; wake(); });
 
 // ------------------------------------------------------------------ exports
 const sorted = s => s.devices.slice().sort((a, b) => ORDER.indexOf(a.category) - ORDER.indexOf(b.category) || L.deviceName(a).localeCompare(L.deviceName(b), L.locale));
 // Exports anonymes (réglage mémorisé) : nom du PC, numéros de série, adresses et noms Bluetooth retirés
 let anonymous = false; try { anonymous = localStorage.getItem('primaports.anonymize') === '1'; } catch {}
-const exportSnapshot = () => anonymous ? Privacy.anonymize(state.snap, d => /^bluetooth/.test(d.connection || '') ? `${L.category(d.category)} Bluetooth` : L.category(d.category)) : state.snap;
+const genericName = d => /^bluetooth/.test(d.connection || '') ? `${L.category(d.category)} Bluetooth` : L.category(d.category);
+const exportSnapshot = (anon = anonymous) => anon ? Privacy.anonymize(state.snap, genericName) : state.snap;
 function syncAnonymize() { document.querySelector('[data-anonymize]').setAttribute('aria-checked', String(anonymous)); }
 async function download(name, text) {
   const ext = name.split('.').pop();
@@ -715,18 +752,34 @@ function report(s) {
   lines.push(`  • ${t('export.usb', { w: num(p.usbW || 0) })}`);
   return lines.join('\r\n');
 }
+// Une cellule qui commence par = + - @ serait exécutée comme formule par Excel : on la neutralise
+const cell = v => `"${String(v ?? '').replace(/^[=+\-@\t\r]/, "'$&").replace(/"/g, '""')}"`;
+const toCsv = (cols, rows) => '\ufeff' + [cols, ...rows].map(r => r.map(cell).join(';')).join('\r\n');
+const fileStamp = d => new Date(d).toISOString().slice(0, 16).replace(/[T:]/g, '-');
+// Journal tel qu'affiché (recherche et filtre compris)
+function exportLog() {
+  const rows = shownEvents().map(e => {
+    const name = anonymous ? L.deviceName(Privacy.eventName(e, genericName)) : nameOf(e);
+    return [new Date(e.time).toLocaleString(L.locale), L.t('ev.' + e.type), name, L.category(e.category), eventPort(e)];
+  });
+  return download(`primaports-activite-${fileStamp(Date.now())}.csv`, toCsv(L.t('export.logCols'), rows));
+}
+// À joindre à un signalement : journal technique et état du PC, toujours anonymes
+async function exportDiagnostic() {
+  const s = exportSnapshot(true), log = await api.diagnosticLog();
+  const text = [L.t('diag.title', { version: state.version || '?' }), `${s.computer.maker} ${s.computer.model} · ${s.computer.os}`, new Date().toLocaleString(L.locale),
+    '', L.t('diag.log'), log.trim() || L.t('diag.none'), '', L.t('diag.snapshot'), JSON.stringify(s, null, 1)].join('\r\n');
+  return download(`primaports-diagnostic-${fileStamp(Date.now())}.txt`, text);
+}
 function exportAs(kind) {
-  const s = exportSnapshot(), stamp = new Date(s.generatedAt).toISOString().slice(0, 16).replace(/[T:]/g, '-');
+  if (kind === 'log') return exportLog();
+  const s = exportSnapshot(), stamp = fileStamp(s.generatedAt);
   const base = `primaports-${s.computer.name}-${stamp}`.replace(/[\\/:*?"<>|\s]+/g, '-');
   if (kind === 'json') return download(base + '.json', JSON.stringify(s, null, 2));
   if (kind === 'txt') return download(base + '.txt', report(s));
   if (kind === 'copy') return navigator.clipboard.writeText(report(s)).then(() => toast(L.t('ev.copied'), L.t('ev.clipboard')));
-  // Une cellule qui commence par = + - @ serait exécutée comme formule par Excel : on la neutralise
-  const q = v => `"${String(v ?? '').replace(/^[=+\-@\t\r]/, "'$&").replace(/"/g, '""')}"`;
-  const csv = [L.t('export.cols').map(q).join(';'),
-    ...sorted(s).map(d => [L.deviceName(d), L.category(d.category), d.vendor, portName(d, s.ports), d.speedMbps ? L.rate(d.speedMbps) : '',
-      d.watts != null ? L.num(d.watts) : '', d.battery ?? '', d.id].map(q).join(';'))].join('\r\n');
-  download(base + '.csv', '﻿' + csv);
+  download(base + '.csv', toCsv(L.t('export.cols'), sorted(s).map(d => [L.deviceName(d), L.category(d.category), d.vendor, portName(d, s.ports), d.speedMbps ? L.rate(d.speedMbps) : '',
+    d.watts != null ? L.num(d.watts) : '', d.battery ?? '', d.id])));
 }
 
 // ------------------------------------------------------------------ interactions
@@ -840,6 +893,13 @@ document.addEventListener('click', e => {
     api.setOpenAtLogin(!state.openAtLogin).then(on => { state.openAtLogin = on; syncLoginItem(); });
     return;
   }
+  if (e.target.closest('[data-diagnostic]')) {
+    closeMenu();
+    exportDiagnostic().catch(e => toast(L.t('dev.error'), L.error(e)));
+    return;
+  }
+  const kind = e.target.closest('[data-log]');
+  if (kind) { state.logKind = kind.dataset.log; renderHistory(); return; }
   if (e.target.closest('#langBtn')) {
     // Bascule FR ⇄ EN ; le choix est mémorisé (sinon la langue suit celle de Windows)
     api.setLang(L.lang === 'fr' ? 'en' : 'fr').then(r => { state.langPref = r.pref; L = I18N.create(r.lang); applyLang(); });
@@ -864,6 +924,7 @@ document.addEventListener('submit', e => {
   saveCharger(Number(input.value)).catch(() => { input.setCustomValidity(L.t('power.range')); input.reportValidity(); input.setCustomValidity(''); });
 });
 $('#q').addEventListener('input', e => { state.q = e.target.value.trim().toLowerCase(); if (state.snap) renderDevices(state.snap); });
+$('#lq').addEventListener('input', e => { state.lq = e.target.value.trim().toLowerCase(); renderHistory(); });
 $('#refreshBtn').addEventListener('click', refresh);
 $('#clearHistory').addEventListener('click', () => api.clearHistory().then(h => { state.history = h; renderHistory(); }));
 document.addEventListener('keydown', e => {

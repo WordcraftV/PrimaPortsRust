@@ -1,5 +1,19 @@
 # Journal des changements
 
+## 1.7.0 — Écrans, diagnostic et sobriété
+
+- **Écrans** : la fiche affiche la définition, la fréquence et l'entrée utilisée par l'écran (quand il répond). Un conseil signale un écran réglé en dessous de sa définition d'origine ou de sa fréquence maximale, avec l'endroit où le changer.
+- **Écran USB‑C sur un PC fixe** : si l'écran dit recevoir l'image par son entrée USB‑C, PrimaPorts l'affiche en USB‑C et invite à indiquer la prise.
+- **USB 20 Gbit/s** : un appareil qui tourne à 20 Gbit/s (USB 3.2 Gen 2x2) est affiché comme tel, au lieu de 10. Windows ne donne en revanche aucune vitesse pour l'USB4 (40 Gbit/s).
+- **Activité** : recherche, filtre (branchés, débranchés) et export pour tableur.
+- **Fichier de diagnostic** (menu **…**) : journal technique et état du PC, toujours anonyme, à joindre quand vous signalez un problème. PrimaPorts note désormais ses plantages et ses erreurs, dans deux fichiers de 128 Ko au plus.
+- **Portables à deux batteries** : les deux sont comptées (énergie, recharge, consommation).
+- **Fenêtre étroite** : les boutons du haut ne passent plus sous ceux de la fenêtre.
+- **Version portable** : elle se déclare à Windows pour que ses notifications s'affichent.
+- **Moins de calcul fenêtre ouverte** : le voyant « En direct » ne fait plus redessiner la fenêtre en permanence, le débit est relevé toutes les 3 secondes quand une autre application est au premier plan, et la fenêtre réduite est traitée comme une fenêtre cachée.
+- **Interface arrêtée par une erreur** : elle est rechargée toute seule.
+- **Sécurité** : Electron 44.13.3. La CI vérifie maintenant les failles connues et teste l'interface dans Edge.
+
 ## 1.6.1 — Fiabilité et vie privée
 
 - **Wi‑Fi et localisation** : depuis Windows 11 24H2, le nom du réseau et le signal sont réservés aux applications autorisées à utiliser la localisation. PrimaPorts ne les lit plus sans y être autorisé : la fiche du Wi‑Fi l'explique et propose « Afficher le nom et le signal ». En cas de refus, elle indique où changer d'avis. Rien n'est lu fenêtre fermée, et le signal est relevé toutes les 10 secondes au lieu de chaque seconde.

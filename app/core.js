@@ -5,6 +5,7 @@ const path = require('path');
 const childProcess = require('child_process');
 const { EventEmitter } = require('events');
 const Ports = require('./ports');
+const { Log } = require('./log');
 
 // Chemin complet : jamais un « powershell.exe » trouvé dans le dossier courant ou le PATH
 const POWERSHELL = path.win32.join(process.env.SystemRoot || process.env.windir || 'C:\\Windows',
@@ -13,6 +14,7 @@ const PS = ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-Fil
 const WEEK = 7 * 24 * 3600e3;
 const DRAW_EVERY = 2 * 60e3;          // une mesure de consommation retenue toutes les 2 min au plus
 const HISTORY_MAX = 500;
+const SLOW = 5000;                    // une collecte plus longue est notée au journal de diagnostic
 // Code du collecteur envoyé au worker (lu dans l'archive de l'application, protégée par Electron)
 const SOURCES = ['Devices.cs', 'UsbTopology.cs', 'collect.ps1'];
 // Seuls ces deux scripts sont lancés depuis le disque : leur copie est comparée à celle de l'archive
@@ -89,6 +91,9 @@ class Core extends EventEmitter {
     this.historyFile = path.join(dataDir, 'history.json');
     this.settingsFile = path.join(dataDir, 'settings.json');
     fs.mkdirSync(dataDir, { recursive: true });
+    this.log = new Log(dataDir);
+    this.on('error', e => this.log.write(`erreur : ${(e && e.message) || e}`));
+    this.counts = '';           // dernier compte d'appareils et de prises noté au journal
 
     this.snapshot = null;
     // Journal des versions 1.0 (textes en français) : le chargeur passe au format traduisible
@@ -246,6 +251,7 @@ class Core extends EventEmitter {
       w = this.#spawn('worker.ps1', err => {
         state.pending.splice(0).forEach(p => { clearTimeout(p.timer); p.reject(fail('collector-stopped')); });
         if (this.worker === w) this.worker = null;
+        if (!this.stopped) this.log.write(`collecteur arrêté (${state.ok ? 'il répondait' : "sans avoir répondu"})`);
         if (err) this.emit('error', err);
         // Relance de plus en plus espacée si le collecteur s'arrête sans cesse (1 s, 2 s, 4 s… 30 s max)
         const n = state.ok ? 0 : failures + 1;
@@ -314,6 +320,11 @@ class Core extends EventEmitter {
     if (this.#syncWifi() && open) this.refresh().catch(() => {});
   }
 
+  /** Version portable : déclare PrimaPorts à Windows, qui ignore sinon ses notifications */
+  registerNotifications() {
+    if (this.worker?.stdin?.writable) this.worker.stdin.write('register\n');
+  }
+
   #collect() { return this.#ask('collect'); }
 
   // Débit en direct : compteurs de toutes les connexions réseau (l'interface le demande chaque seconde, fenêtre ouverte)
@@ -338,6 +349,7 @@ class Core extends EventEmitter {
         const i = w.state.pending.indexOf(p);
         if (i !== -1) w.state.pending.splice(i, 1);
         reject(fail('collector-timeout'));
+        this.log.write(`« ${line.split(' ')[0]} » sans réponse après ${this.timeoutMs} ms`);
         try { w.kill(); } catch { /* déjà arrêté */ }
       }, this.timeoutMs);
       w.state.pending.push(p);
@@ -348,11 +360,15 @@ class Core extends EventEmitter {
   // ---------------------------------------------------------------- instantanés
   refresh() {
     if (this.inflight) { this.again = true; return this.inflight; }
+    const t = Date.now();
     this.inflight = this.#collect().then(next => {
       if (!next || typeof next !== 'object') throw fail('collector-unreadable');
       if (next.error) throw new Error(String(next.error));
       next.devices = (Array.isArray(next.devices) ? next.devices : []).filter(isActive);
       next.ports = Array.isArray(next.ports) ? next.ports : [];
+      // Au journal : seulement ce qui change, ou une collecte anormalement longue
+      const counts = `${next.devices.length} appareils, ${next.ports.length} prises`, took = Date.now() - t;
+      if (counts !== this.counts || took > SLOW) { this.log.write(`collecte : ${counts}, ${took} ms`); this.counts = counts; }
       // Écrans USB‑C reliés à leur prise (avec les sorties vidéo déjà connues), puissance par prise, conseils
       Ports.enrich(next, { outputs: this.settings.outputs, measured: this.settings.measured });
       this.#learn(next.learned || []);
@@ -578,6 +594,7 @@ class Core extends EventEmitter {
     const r = await this.#ask('eject ' + Buffer.from(d.eject, 'utf8').toString('base64'));
     if (!r || typeof r !== 'object' || r.error) throw fail('collector-unreadable');
     // Le disque disparaît : on n'attend pas l'événement Windows pour mettre l'affichage à jour
+    this.log.write(`éjection : code ${Number(r.code)}, refus ${Number(r.veto) || 0}`);
     if (r.code === 0) this.#later(() => this.refresh().catch(() => {}), 600);
     return { ok: r.code === 0, code: Number(r.code), veto: Number(r.veto) || 0, vetoName: String(r.vetoName || '') };
   }

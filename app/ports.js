@@ -41,7 +41,8 @@ function ordinaryOccupant(snapshot, p) {
   const o = p.deviceId && snapshot.devices.find(d => d.id === p.deviceId);
   return !!o && !viaHub(o) && o.category !== 'display' && o.category !== 'dock';
 }
-const noteOf = d => { const x = (d.info || []).find(([k]) => k === 'note'); return x ? x[1] : null; };
+const infoOf = (d, key) => { const x = (d.info || []).find(([k]) => k === key); return x ? x[1] : null; };
+const noteOf = d => infoOf(d, 'note');
 /** Consommation mesurée d'un écran (watts), s'il en a une */
 const measuredW = d => { const x = (d.info || []).find(([k]) => k === 'measured'); return x && typeof x[1].w === 'number' ? x[1].w : null; };
 
@@ -151,6 +152,15 @@ function linkDisplays(snapshot, docks = [], memory = {}) {
         d.info = (d.info || []).filter(([k]) => k !== 'note');
         d.info.push(['note', anyDock ? 'usbc-or-dock' : 'usbc-which'], ['supply', 'usbc-pd']);
       }
+    }
+  }
+  //    PC fixe dont l'écran dit recevoir l'image par son entrée USB‑C : le câble part sans doute d'une prise USB‑C du PC.
+  //    Simple indication : l'écran peut aussi être sur un autre PC, ou le câble partir d'une prise DisplayPort
+  if (!anyDock && snapshot.ports.some(p => p.type === 'usb-c')) {
+    for (const d of left.filter(x => !x.portRef && !x.dock && x.connection === 'dp' && x.portType !== 'usb-c' && infoOf(x, 'input') === 'USB\u2011C')) {
+      d.portType = 'usb-c';
+      d.info = d.info.filter(([k]) => k !== 'note');
+      d.info.push(['note', 'usbc-input']);
     }
   }
   // 6. Avec une station, un écran DisplayPort sans autre indice peut être sur la station comme sur une prise du PC
@@ -309,7 +319,25 @@ function computeAdvice(snapshot) {
       advice.push({ key: 'power:' + p.id, kind: 'power', portRef: p.id, deviceId: p.deviceId || null, watts: p.watts, budgetW: budgetW(p) });
     }
   }
+  // Écran réglé en dessous de ce qu'il sait faire (définition ou fréquence)
+  for (const d of snapshot.devices.filter(x => x.category === 'display')) {
+    const b = belowBest(infoOf(d, 'mode'));
+    if (b) advice.push({ key: 'screen:' + d.id, kind: 'screen', deviceId: d.id, portRef: null, ...b });
+  }
   snapshot.advice = advice;
+}
+
+/**
+ * Écran en dessous de ses capacités : { cause, now, best }, ou null. La définition d'abord : elle rend l'image floue.
+ * Un écran pivoté inverse largeur et hauteur : on compare le nombre de points.
+ */
+function belowBest(m) {
+  if (!m || !(m.w > 0 && m.h > 0)) return null;
+  const px = m.w * m.h, native = (m.nativeW || 0) * (m.nativeH || 0);
+  if (native > px * 1.02) return { cause: 'size', now: `${m.w} × ${m.h}`, best: `${m.nativeW} × ${m.nativeH}` };
+  // 59 et 60 Hz, 143 et 144 Hz : même fréquence, arrondie autrement
+  if (m.hz > 1 && m.maxHz >= m.hz + 10 && m.maxHz >= m.hz * 1.2) return { cause: 'hz', now: `${m.hz} Hz`, best: `${m.maxHz} Hz` };
+  return null;
 }
 
 /**

@@ -40,6 +40,8 @@
       'style.density.comfortable': 'Confortable', 'style.density.compact': 'Compacte', 'style.font': 'Police',
       'style.font.system': 'Système', 'style.font.technical': 'Technique', 'style.font.mono': 'Machine',
       'style.reset': 'Revenir au style d’origine', 'style.done': 'Terminé',
+      'menu.diagnostic': 'Fichier de diagnostic (.txt)', 'menu.diagnosticHint': 'À joindre quand vous signalez un problème : journal technique et état du PC, toujours anonyme',
+      'diag.title': 'Diagnostic de PrimaPorts {version}', 'diag.log': 'JOURNAL', 'diag.snapshot': 'ÉTAT DU PC (ANONYME)', 'diag.none': '(vide)',
       'menu.anonymize': 'Exports anonymes', 'menu.anonymizeHint': 'Retire le nom du PC, les numéros de série, les adresses MAC et Bluetooth, les noms des téléphones, des appareils Bluetooth et des volumes',
       'menu.switchLang': 'Switch to English',
       'ports.title': 'Prises du PC', 'ports.used': '{n} prise USB utilisée sur {total}', 'ports.usedMany': '{n} prises USB utilisées sur {total}',
@@ -77,7 +79,8 @@
       'power.usbRow': 'Appareils USB (max déclaré)', 'power.battery': 'Batterie', 'power.energy': 'Énergie stockée',
       'power.voltage': 'Tension', 'power.runtime': 'Autonomie estimée', 'power.chargerInput': 'Puissance du chargeur en watts',
       'power.save': 'OK', 'power.cancel': 'Annuler', 'power.range': 'Puissance attendue entre 5 et 300 W.',
-      'log.title': 'Activité', 'log.clear': 'Effacer', 'log.empty': 'Branchez ou débranchez un appareil : il apparaîtra ici.', 'log.yesterday': 'hier, {time}', 'log.date': '{date}, {time}',
+      'log.title': 'Activité', 'log.clear': 'Effacer', 'log.empty': 'Branchez ou débranchez un appareil : il apparaîtra ici.', 'log.export': 'Exporter', 'log.search': 'Rechercher dans l’activité', 'log.filter': 'Événements affichés', 'log.all': 'Tout', 'log.noResult': 'Aucun événement ne correspond.',
+      'export.logCols': ['Date', 'Événement', 'Appareil', 'Type', 'Prise'], 'log.yesterday': 'hier, {time}', 'log.date': '{date}, {time}',
       'ev.added': 'Branché', 'ev.removed': 'Débranché', 'ev.exported': 'Exporté', 'ev.copied': 'Rapport copié', 'ev.clipboard': 'Presse-papiers',
       'cat.storage': 'Stockage', 'cat.display': 'Écran', 'cat.keyboard': 'Clavier', 'cat.mouse': 'Souris', 'cat.gamepad': 'Manette', 'cat.audio': 'Audio',
       'cat.camera': 'Caméra', 'cat.phone': 'Téléphone', 'cat.network': 'Réseau', 'cat.printer': 'Imprimante', 'cat.power': 'Alimentation',
@@ -93,6 +96,8 @@
       'info.note.usbc-dp-known': 'Branché en DisplayPort par cette prise USB‑C (sortie vidéo déjà reconnue)',
       'info.note.usbc-dp-user': 'Branché par cette prise USB‑C (indiqué par vous)',
       'info.note.pc-port': 'Branché sur une prise DisplayPort ou HDMI du PC (indiqué par vous)',
+      'info.note.usbc-input': 'L’écran dit recevoir l’image par son entrée USB‑C : il est sans doute branché sur une prise USB‑C du PC. Indiquez laquelle dans « Branché sur » ci-dessous, PrimaPorts s’en souviendra.',
+      'info.mode': 'Affichage', 'info.input': 'Entrée utilisée par l’écran',
       'info.measured': 'Consommation mesurée', 'info.measuredValue': 'environ {w} W, tirés du PC (mesurée le {date})',
       'out.label': 'Branché sur', 'out.auto': 'Automatique (PrimaPorts devine)', 'out.port': 'Directement sur la prise {port}',
       'out.dock': 'La station d’accueil « {name} » ({port})', 'out.portDock': 'Directement sur la prise {port} : la « station » est le hub de l’écran',
@@ -147,7 +152,7 @@
       'set.notifyPlug': 'Branchements et débranchements', 'set.notifyAdvice': 'Conseils (appareil ralenti, prise trop sollicitée)',
       'set.muted': 'Appareils silencieux', 'set.muted.none': 'Aucun. Coupez les notifications d’un appareil depuis sa fiche.', 'set.unmute': 'Réactiver',
       'set.advice': 'Conseils', 'set.advice.show': 'Afficher les conseils',
-      'set.advice.d': 'Prise, câble ou hub qui ralentit un appareil ; prise qui doit fournir trop de courant.',
+      'set.advice.d': 'Prise, câble ou hub qui ralentit un appareil ; prise qui doit fournir trop de courant ; écran en dessous de sa définition ou de sa fréquence.',
       'set.advice.restore': 'Réafficher les conseils masqués ({n})',
       'set.shortcut': 'Raccourci clavier', 'set.shortcut.on': 'Ouvrir PrimaPorts depuis n’importe où',
       'set.shortcut.d': 'Le raccourci affiche ou cache la fenêtre, même quand PrimaPorts est dans la zone de notification.',
@@ -163,6 +168,9 @@
       'adv.speed.gen1': '{name} fonctionne à {rate} alors qu’il est compatible {cap} : la prise ou le câble le limitent.',
       'adv.speed.unknown': '{name} fonctionne à {rate} alors qu’il est compatible {cap}.',
       'adv.speed.better': 'À brancher plutôt sur la prise {port}.',
+      'adv.screen': 'Écran sous-employé',
+      'adv.screen.size': '{name} affiche {now} alors que sa définition d’origine est {best} : l’image est moins nette. À régler dans Paramètres → Système → Affichage.',
+      'adv.screen.hz': '{name} tourne à {now} alors qu’il peut monter à {best} à cette définition. À régler dans Paramètres → Système → Affichage → Affichage avancé.',
       'adv.power': 'Prise très sollicitée',
       'adv.power.text': 'Les appareils branchés sur {port} demandent jusqu’à {w} W, plus que les {max} W qu’elle garantit. Si l’un d’eux se déconnecte tout seul, utilisez un hub alimenté.',
       'act.rename': 'Renommer', 'act.rename.label': 'Nom de l’appareil', 'act.rename.reset': 'Nom d’origine',
@@ -212,6 +220,8 @@
       'style.density.comfortable': 'Comfortable', 'style.density.compact': 'Compact', 'style.font': 'Font',
       'style.font.system': 'System', 'style.font.technical': 'Technical', 'style.font.mono': 'Typewriter',
       'style.reset': 'Back to the original style', 'style.done': 'Done',
+      'menu.diagnostic': 'Diagnostic file (.txt)', 'menu.diagnosticHint': 'Attach it when reporting a problem: technical log and state of the PC, always anonymous',
+      'diag.title': 'PrimaPorts {version} diagnostics', 'diag.log': 'LOG', 'diag.snapshot': 'STATE OF THE PC (ANONYMOUS)', 'diag.none': '(empty)',
       'menu.anonymize': 'Anonymous exports', 'menu.anonymizeHint': 'Removes the PC name, serial numbers, MAC and Bluetooth addresses, and the names of phones, Bluetooth devices and volumes',
       'menu.switchLang': 'Passer en français',
       'ports.title': 'PC ports', 'ports.used': '{n} of {total} USB ports in use', 'ports.usedMany': '{n} of {total} USB ports in use',
@@ -249,7 +259,8 @@
       'power.usbRow': 'USB devices (declared max)', 'power.battery': 'Battery', 'power.energy': 'Stored energy',
       'power.voltage': 'Voltage', 'power.runtime': 'Estimated runtime', 'power.chargerInput': 'Charger wattage',
       'power.save': 'OK', 'power.cancel': 'Cancel', 'power.range': 'Expected between 5 and 300 W.',
-      'log.title': 'Activity', 'log.clear': 'Clear', 'log.empty': 'Plug or unplug a device: it will show up here.', 'log.yesterday': 'yesterday, {time}', 'log.date': '{date}, {time}',
+      'log.title': 'Activity', 'log.clear': 'Clear', 'log.empty': 'Plug or unplug a device: it will show up here.', 'log.export': 'Export', 'log.search': 'Search the activity', 'log.filter': 'Events shown', 'log.all': 'All', 'log.noResult': 'No matching event.',
+      'export.logCols': ['Date', 'Event', 'Device', 'Type', 'Port'], 'log.yesterday': 'yesterday, {time}', 'log.date': '{date}, {time}',
       'ev.added': 'Plugged in', 'ev.removed': 'Unplugged', 'ev.exported': 'Exported', 'ev.copied': 'Report copied', 'ev.clipboard': 'Clipboard',
       'cat.storage': 'Storage', 'cat.display': 'Display', 'cat.keyboard': 'Keyboard', 'cat.mouse': 'Mouse', 'cat.gamepad': 'Controller', 'cat.audio': 'Audio',
       'cat.camera': 'Camera', 'cat.phone': 'Phone', 'cat.network': 'Network', 'cat.printer': 'Printer', 'cat.power': 'Power',
@@ -265,6 +276,8 @@
       'info.note.usbc-dp-known': 'Connected as DisplayPort through this USB‑C port (video output already recognized)',
       'info.note.usbc-dp-user': 'Connected through this USB‑C port (set by you)',
       'info.note.pc-port': 'Connected to a DisplayPort or HDMI port of the PC (set by you)',
+      'info.note.usbc-input': 'The display says it gets its picture from its USB‑C input: it is probably plugged into a USB‑C port of the PC. Set which one in “Plugged into” below and PrimaPorts will remember.',
+      'info.mode': 'Mode', 'info.input': 'Input used by the display',
       'info.measured': 'Measured consumption', 'info.measuredValue': 'about {w} W, drawn from the PC (measured on {date})',
       'out.label': 'Plugged into', 'out.auto': 'Automatic (PrimaPorts guesses)', 'out.port': 'Straight into the {port} port',
       'out.dock': 'The “{name}” dock ({port})', 'out.portDock': 'Straight into the {port} port: the “dock” is the display’s hub',
@@ -319,7 +332,7 @@
       'set.notifyPlug': 'Plugging and unplugging', 'set.notifyAdvice': 'Tips (slowed-down device, overloaded port)',
       'set.muted': 'Silenced devices', 'set.muted.none': 'None. Silence a device from its details.', 'set.unmute': 'Unsilence',
       'set.advice': 'Tips', 'set.advice.show': 'Show tips',
-      'set.advice.d': 'A port, cable or hub slowing a device down; a port asked for too much power.',
+      'set.advice.d': 'A port, cable or hub slowing a device down; a port asked for too much power; a display below its resolution or refresh rate.',
       'set.advice.restore': 'Show hidden tips again ({n})',
       'set.shortcut': 'Keyboard shortcut', 'set.shortcut.on': 'Open PrimaPorts from anywhere',
       'set.shortcut.d': 'The shortcut shows or hides the window, even when PrimaPorts sits in the notification area.',
@@ -335,6 +348,9 @@
       'adv.speed.gen1': '{name} runs at {rate} although it supports {cap}: the port or the cable limits it.',
       'adv.speed.unknown': '{name} runs at {rate} although it supports {cap}.',
       'adv.speed.better': 'Better plug it into port {port}.',
+      'adv.screen': 'Display below its best',
+      'adv.screen.size': '{name} shows {now} although its native resolution is {best}: the picture is less sharp. Change it in Settings → System → Display.',
+      'adv.screen.hz': '{name} runs at {now} although it can reach {best} at this resolution. Change it in Settings → System → Display → Advanced display.',
       'adv.power': 'Port under strain',
       'adv.power.text': 'The devices on {port} ask for up to {w} W, more than the {max} W it guarantees. If one of them disconnects by itself, use a powered hub.',
       'act.rename': 'Rename', 'act.rename.label': 'Device name', 'act.rename.reset': 'Original name',
@@ -401,7 +417,7 @@
     // Windows ne dit pas si une prise USB 3 va jusqu'à 10 ou 20 Gbit/s : seul un appareil qui y tourne en
     // SuperSpeedPlus le révèle. On annonce donc un minimum plutôt qu'un maximum qui pourrait être faux.
     const portStandard = p => p.usb3
-      ? `USB 3 · ${t('port.atLeast', { v: p.ssPlus ? '10 Gbit/s' : '5 Gbit/s' })}`
+      ? `USB 3 · ${t('port.atLeast', { v: p.seenMbps ? rate(p.seenMbps) : p.ssPlus ? '10 Gbit/s' : '5 Gbit/s' })}`
       : `USB 2.0 · ${t('port.upTo', { v: '480 Mbit/s' })}`;
     // Message lisible pour une erreur du moteur (codes « collector-… »), sinon le message brut
     const error = e => {
@@ -425,10 +441,13 @@
       const place = p => p ? portLabel(p) + (where && where(p.id) ? ` (${where(p.id)})` : '') : '';
       if (a.kind === 'power') return { title: t('adv.power'), text: t('adv.power.text', { port: place(port(a.portRef)), w: num(a.watts), max: num(a.budgetW) }) };
       const d = snap.devices.find(x => x.id === a.deviceId);
+      if (a.kind === 'screen') return { title: t('adv.screen'), text: t('adv.screen.' + a.cause, { name: d ? deviceName(d) : '', now: a.now, best: a.best }) };
       let text = t('adv.speed.' + a.cause, { name: d ? deviceName(d) : '', rate: rate(a.mbps), cap: rate(a.capableMbps), port: place(port(a.portRef)) });
       if (a.better && port(a.better)) text += ' ' + t('adv.speed.better', { port: place(port(a.better)) });
       return { title: t('adv.speed'), text };
     }
+    // Affichage d'un écran : « 2560 × 1440 · 144 Hz »
+    const mode = m => `${m.w} × ${m.h}` + (m.hz > 1 ? ` · ${m.hz} Hz` : '');
     const category = c => t('cat.' + c);
 
     // Lignes de détail d'un appareil : [libellé, valeur, police à chasse fixe ?]
@@ -459,6 +478,7 @@
             fs: v.fs, free: size(v.free), size: size(v.size), used: v.size ? Math.round(100 * (1 - v.free / v.size)) : '?' })]); break;
           case 'diagonal': rows.push([t('info.diagonal'), `${num(v)}"`]); break;
           case 'made': rows.push([t('info.made'), v.week && v.week < 54 ? t('info.madeValue', v) : String(v.year)]); break;
+          case 'mode': rows.push([t('info.mode'), mode(v)]); break;
           case 'note': rows.push([t('info.note'), t('info.note.' + v)]); break;
           case 'role': rows.push([t('info.role'), t('info.role.' + v)]); break;
           case 'supply': rows.push([t('info.supply'), t('info.supply.' + v)]); break;
@@ -480,7 +500,7 @@
       return rows;
     }
 
-    return { lang, locale: S.locale, t, num, size, rate, bitrate, signal, speed, portLabel, portStandard, connLabel, deviceName, originalName, category, infoRows, advice, error };
+    return { lang, locale: S.locale, t, num, size, rate, bitrate, signal, speed, mode, portLabel, portStandard, connLabel, deviceName, originalName, category, infoRows, advice, error };
   }
 
   return { create, resolve, languages: ['fr', 'en'], keys: lang => Object.keys(STRINGS[lang] || {}) };

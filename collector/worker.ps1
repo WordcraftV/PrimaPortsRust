@@ -3,6 +3,7 @@
 # Une ligne "eject <identifiant en base64>" demande à Windows d'éjecter un disque USB (même format de réponse).
 # Une ligne "netstats" renvoie les compteurs de chaque connexion réseau (débit en direct, fenêtre ouverte seulement).
 # Une ligne "wifi off|allowed|asked" (sans réponse) dit si le nom et le signal du Wi‑Fi peuvent être lus (voir Devices.cs).
+# Une ligne "register" (sans réponse) déclare PrimaPorts à Windows pour les notifications de la version portable.
 # Une ligne "power" renvoie l'état de l'alimentation (mesure de la consommation d'un écran, à la demande).
 #
 # Au démarrage, l'application envoie sur stdin trois lignes en base64 (UTF-8) : Devices.cs,
@@ -48,6 +49,9 @@ while ($true) {
     elseif ($line.StartsWith('wifi ')) {
         if (-not $loadError) { [PrimaPorts.Net]::WifiMode = $line.Substring(5) }
     }
+    elseif ($line -eq 'register') {
+        if (-not $loadError) { try { [PrimaPorts.Devices]::RegisterNotifications() } catch { } }
+    }
     elseif ($line -eq 'power') {
         if ($loadError) { $json = Format-Error $loadError }
         else {
@@ -55,8 +59,9 @@ while ($true) {
                 $line2 = [PrimaPorts.Displays]::PowerLine()
                 $drawW = $null
                 if (-not $line2[0] -and $line2[1]) {
-                    $st = Get-CimInstance -Namespace root\wmi BatteryStatus | Select-Object -First 1
-                    if ($st.DischargeRate) { $drawW = [math]::Round($st.DischargeRate / 1000, 1) }
+                    # Certains portables ont deux batteries : leurs puissances s'additionnent
+                    $rate = (Get-CimInstance -Namespace root\wmi BatteryStatus | Measure-Object DischargeRate -Sum).Sum
+                    if ($rate) { $drawW = [math]::Round($rate / 1000, 1) }
                 }
                 $json = [ordered]@{ onAC = $line2[0]; hasBattery = $line2[1]; drawW = $drawW } | ConvertTo-Json -Compress
             } catch { $json = Format-Error $_ }

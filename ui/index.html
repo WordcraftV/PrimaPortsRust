@@ -37,6 +37,7 @@
             <button type="button" data-export="json" data-i18n="menu.json"></button>
             <button type="button" data-export="txt" data-i18n="menu.txt"></button>
             <button type="button" data-export="copy" data-i18n="menu.copy"></button>
+            <button type="button" data-diagnostic data-i18n="menu.diagnostic" data-i18n-title="menu.diagnosticHint"></button>
             <button type="button" class="check" role="menuitemcheckbox" aria-checked="false" data-anonymize data-i18n="menu.anonymize" data-i18n-title="menu.anonymizeHint"></button>
             <hr>
             <button type="button" data-settings data-i18n="menu.settings"></button>
@@ -86,7 +87,21 @@
       <section class="card" aria-labelledby="logTitle">
         <div class="card-head">
           <h2 id="logTitle" data-i18n="log.title"></h2>
-          <button id="clearHistory" class="link" type="button" data-i18n="log.clear"></button>
+          <div class="head-tools">
+            <button class="link" type="button" data-export="log" data-i18n="log.export"></button>
+            <button id="clearHistory" class="link" type="button" data-i18n="log.clear"></button>
+          </div>
+        </div>
+        <div class="log-tools" id="logTools" hidden>
+          <label class="search">
+            <svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+            <input id="lq" type="search" autocomplete="off" data-i18n-placeholder="log.search" data-i18n-aria="log.search">
+          </label>
+          <div class="seg" role="radiogroup" data-i18n-aria="log.filter">
+            <button type="button" role="radio" data-log="all" aria-checked="true" data-i18n="log.all"></button>
+            <button type="button" role="radio" data-log="added" aria-checked="false" data-i18n="ev.added"></button>
+            <button type="button" role="radio" data-log="removed" aria-checked="false" data-i18n="ev.removed"></button>
+          </div>
         </div>
         <ol id="history" class="timeline"></ol>
       </section>

@@ -16,6 +16,7 @@ namespace PrimaPorts
         public bool Connected;
         public int Speed;              // 0 low, 1 full, 2 high, 3 super
         public bool SuperSpeedPlus;
+        public double SspMbps;         // vitesse exacte en SuperSpeedPlus (10 ou 20 Gbit/s), 0 si Windows ne la donne pas
         // L'appareil pourrait aller plus vite qu'en ce moment (Windows lit ses capacités) : 5 Gbit/s, ou 10 Gbit/s et plus
         public bool SuperSpeedCapable, SuperSpeedPlusCapable;
         public bool PortSupportsUsb3;
@@ -37,6 +38,7 @@ namespace PrimaPorts
         const uint IOCTL_CONNECTION_EX = 0x220448;
         const uint IOCTL_CONNECTOR_PROPERTIES = 0x220458;
         const uint IOCTL_CONNECTION_EX_V2 = 0x22045C;
+        const uint IOCTL_SUPERSPEEDPLUS = 0x220484;   // Windows 10 1809 et suivants (usbiodef.h : fonction 289)
 
         [StructLayout(LayoutKind.Sequential)]
         struct SP_DEVICE_INTERFACE_DATA { public int cbSize; public Guid InterfaceClassGuid; public int Flags; public IntPtr Reserved; }
@@ -143,11 +145,31 @@ namespace PrimaPorts
                             port.Speed = ci[23];
                             port.IsHub = ci[24] != 0;
                             ReadPower(h, port);
+                            if (port.SuperSpeedPlus)
+                            {
+                                // USB_NODE_CONNECTION_SUPERSPEEDPLUS_INFORMATION : prise, longueur, attribut et voies en réception, puis en envoi
+                                var sp = new byte[24];
+                                BitConverter.GetBytes(p).CopyTo(sp, 0);
+                                BitConverter.GetBytes(24).CopyTo(sp, 4);
+                                if (DeviceIoControl(h, IOCTL_SUPERSPEEDPLUS, sp, sp.Length, sp, sp.Length, out ret, IntPtr.Zero))
+                                    port.SspMbps = SuperSpeedPlusMbps(BitConverter.ToUInt32(sp, 8), BitConverter.ToUInt32(sp, 12));
+                            }
                         }
                     }
                     result.Add(port);
                 }
             }
+        }
+
+        /// <summary>
+        /// Attribut de voie de la norme USB 3.2 (exposant : bits 4-5, mantisse : bits 16-31) et nombre de voies compté à
+        /// partir de zéro → Mbit/s. 10 Gbit/s sur deux voies = 20 Gbit/s. 0 si la réponse est incohérente.
+        /// </summary>
+        public static double SuperSpeedPlusMbps(uint attr, uint lanes)
+        {
+            double[] unit = { 1e-6, 1e-3, 1, 1e3 };
+            double mbps = (attr >> 16) * unit[(attr >> 4) & 3] * (lanes + 1.0);
+            return mbps >= 10000 && mbps <= 80000 ? mbps : 0;
         }
 
         static void ReadPower(SafeFileHandle h, UsbPort port)
