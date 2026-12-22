@@ -2,13 +2,14 @@
 //! le moteur web. Taille, position, zoom et couleurs mémorisés comme dans la version 1.x (`window.json`).
 use crate::{worker, SharedState};
 use primaports_core::engine::write_atomic;
+use primaports_core::log;
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 use tauri::window::Color;
-use tauri::{AppHandle, LogicalPosition, LogicalSize, Manager, WebviewUrl, WebviewWindow, WebviewWindowBuilder, WindowEvent};
+use tauri::{AppHandle, Emitter, LogicalPosition, LogicalSize, Manager, WebviewUrl, WebviewWindow, WebviewWindowBuilder, WindowEvent};
 
 const LABEL: &str = "main";
 const DESTROY_AFTER: Duration = Duration::from_secs(30);
@@ -43,6 +44,8 @@ pub struct State {
     /// Incrémenté à chaque affichage : annule une destruction programmée
     generation: AtomicU64,
     visible: AtomicBool,
+    /// Réduite dans la barre des tâches : l'interface arrête ses relevés, comme si elle était cachée
+    minimized: AtomicBool,
     told_about_tray: AtomicBool,
 }
 
@@ -69,6 +72,7 @@ impl State {
             last_save: Mutex::new(None),
             generation: AtomicU64::new(0),
             visible: AtomicBool::new(false),
+            minimized: AtomicBool::new(false),
             told_about_tray: AtomicBool::new(false),
         }
     }
@@ -99,8 +103,23 @@ fn state(app: &AppHandle) -> Option<tauri::State<'_, SharedState>> {
 pub fn get(app: &AppHandle) -> Option<WebviewWindow> {
     app.get_webview_window(LABEL)
 }
+/// Affichée à l'écran (ni cachée, ni réduite)
 pub fn visible(app: &AppHandle) -> bool {
-    state(app).is_some_and(|s| s.window.visible.load(Ordering::SeqCst))
+    state(app).is_some_and(|s| s.window.visible.load(Ordering::SeqCst) && !s.window.minimized.load(Ordering::SeqCst))
+}
+pub fn minimized(app: &AppHandle) -> bool {
+    state(app).is_some_and(|s| s.window.minimized.load(Ordering::SeqCst))
+}
+/// Prévient l'interface quand la fenêtre est réduite ou rétablie : WebView2 ne le lui dit pas toujours
+fn note_minimized(app: &AppHandle, w: &WebviewWindow) {
+    let Some(s) = state(app) else { return };
+    let now = w.is_minimized().unwrap_or(false);
+    if s.window.minimized.swap(now, Ordering::SeqCst) != now {
+        let _ = app.emit("minimized", now);
+        if !now {
+            s.worker.refresh(); // données fraîches au retour
+        }
+    }
 }
 /// La fenêtre est sous les yeux de l'utilisateur (visible et au premier plan)
 pub fn foreground(app: &AppHandle) -> bool {
@@ -115,6 +134,7 @@ pub fn show(app: &AppHandle) {
         Some(w) => {
             let _ = w.unminimize();
             let _ = w.show();
+            note_minimized(app, &w);
             let _ = w.set_focus();
             s.window.visible.store(true, Ordering::SeqCst);
         }
@@ -228,7 +248,10 @@ fn create(app: &AppHandle) {
     } else {
         b = b.center();
     }
-    let Ok(win) = b.build() else { return };
+    let win = match b.build() {
+        Ok(w) => w,
+        Err(e) => return log::write(&format!("fenêtre impossible à créer (WebView2 ?) : {e}")),
+    };
     if let Some(icon) = crate::icon::window_icon(app) {
         let _ = win.set_icon(icon);
     }
@@ -248,6 +271,7 @@ fn create(app: &AppHandle) {
         }
         WindowEvent::Moved(_) | WindowEvent::Resized(_) => {
             if let Some(w) = get(&handle) {
+                note_minimized(&handle, &w);
                 save_bounds(&handle, &w, false);
             }
         }
@@ -259,6 +283,7 @@ fn create(app: &AppHandle) {
         WindowEvent::Destroyed => {
             if let Some(s) = state(&handle) {
                 s.window.visible.store(false, Ordering::SeqCst);
+                s.window.minimized.store(false, Ordering::SeqCst);
             }
         }
         _ => {}

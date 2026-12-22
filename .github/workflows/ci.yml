@@ -22,6 +22,8 @@ jobs:
       - run: npm ci
       - name: Tests de l'interface (textes, exports anonymes, apparence)
         run: npm test
+      - name: Interface dans Edge (le moteur de WebView2)
+        run: npm run test:ui
       - name: Tests Rust (cœur, conseils, réglages ; collecte, éjection et surveillance réelles)
         run: cargo test --workspace -- --nocapture
       - name: Collecteur Rust lancé seul, et sa vitesse
@@ -36,6 +38,23 @@ jobs:
       - name: Comparaison avec l'ancien collecteur PowerShell
         shell: powershell
         run: .\tools\compare.ps1
+
+  # À part : une faille publiée du jour au lendemain ne doit pas empêcher de construire l'application
+  security:
+    name: Failles connues
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - uses: actions/cache@v4
+        with:
+          path: ~/.cargo/bin/cargo-audit
+          key: cargo-audit-1
+      - run: test -x ~/.cargo/bin/cargo-audit || cargo install cargo-audit --locked
+      - run: cargo audit
+      - run: npm audit --package-lock-only
 
   build:
     name: Installeur et version portable
@@ -62,6 +81,29 @@ jobs:
       - name: Consommation mesurée (mémoire, processeur)
         shell: pwsh
         run: ./tools/measure.ps1 -Exe target/release/PrimaPorts.exe
+      # Lancée comme par un utilisateur, depuis un dossier quelconque : dossier de données, journal, notifications
+      - name: Version portable, premier lancement
+        shell: powershell
+        run: |
+          $ErrorActionPreference = 'Stop'
+          Get-Process PrimaPorts* -ErrorAction SilentlyContinue | Stop-Process -Force
+          $new = "$env:APPDATA\PrimaPorts 2"
+          Remove-Item $new -Recurse -Force -ErrorAction SilentlyContinue
+          New-Item -ItemType Directory -Force "$env:APPDATA\PrimaPorts" | Out-Null
+          '{"chargerW": 65}' | Set-Content "$env:APPDATA\PrimaPorts\settings.json" -Encoding ASCII
+          $p = Start-Process (Get-ChildItem out/*portable.exe | Select-Object -First 1).FullName -ArgumentList '--hidden' -PassThru
+          Start-Sleep 12
+          if ($p.HasExited) { throw 'PrimaPorts s''est arrêté' }
+          Stop-Process -Id $p.Id -Force
+          Get-Content "$new\diagnostic.log" -Encoding UTF8
+          if (-not (Select-String -Path "$new\diagnostic.log" -Pattern 'collecte :' -Quiet)) { throw 'Aucune collecte au journal' }
+          if ((Get-Content "$new\settings.json" -Raw | ConvertFrom-Json).chargerW -ne 65) { throw 'Réglages de la version 1.x non repris' }
+          if (-not (Test-Path 'HKCU:\Software\Classes\AppUserModelId\fr.primatoria.primaports')) { throw 'Notifications non déclarées' }
+          [Windows.UI.Notifications.ToastNotificationManager, Windows.UI.Notifications, ContentType = WindowsRuntime] | Out-Null
+          foreach ($id in 'fr.primatoria.primaports', 'essai.inconnu') {
+            $r = try { [Windows.UI.Notifications.ToastNotificationManager]::CreateToastNotifier($id).Setting } catch { $_.Exception.Message }
+            "Notifications de « $id » selon Windows : $r"
+          }
       - uses: actions/upload-artifact@v4
         with:
           name: PrimaPorts-windows

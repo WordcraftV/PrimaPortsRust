@@ -15,6 +15,7 @@ mod window;
 mod worker;
 
 use primaports_core::engine::Engine;
+use primaports_core::log;
 use primaports_core::text::{Lang, Text};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
@@ -45,6 +46,7 @@ pub type SharedState = Arc<Shared>;
 fn main() {
     let start_hidden = std::env::args().any(|a| a == "--hidden");
     let dir = os::data_dir();
+    let clean = log::start(&dir);
 
     tauri::Builder::default()
         // Une seule instance : relancer PrimaPorts affiche la fenêtre existante
@@ -53,6 +55,11 @@ fn main() {
         .plugin(tauri_plugin_global_shortcut::Builder::new().build())
         .plugin(tauri_plugin_dialog::init())
         .setup(move |app| {
+            log::write(&format!("démarrage {} · Windows {}{}", app.package_info().version, os::windows_build(), if start_hidden { " · caché" } else { "" }));
+            if !clean {
+                log::write("la session précédente ne s'est pas terminée normalement (plantage, processus arrêté ou extinction de Windows)");
+            }
+            os::register_notifications(&app.config().identifier);
             let engine = Engine::open(&dir);
             primaports_core::collect::system::allow_wifi_details(engine.settings.wifi_details);
             let shared = Arc::new(Shared {
@@ -95,10 +102,14 @@ fn main() {
             commands::report_content_height,
             commands::window_action,
             commands::set_zoom,
+            commands::diagnostic_log,
         ])
         .build(tauri::generate_context!())
         .expect("PrimaPorts n'a pas pu démarrer")
         .run(|app, event| {
+            if let RunEvent::Exit = event {
+                log::stop();
+            }
             // Toutes les fenêtres fermées (ou détruites pour libérer la mémoire) : PrimaPorts reste près de l'horloge
             if let RunEvent::ExitRequested { api, code, .. } = event {
                 let quitting = app.try_state::<SharedState>().is_some_and(|s| s.quitting.load(Ordering::SeqCst));

@@ -4,6 +4,7 @@
 pub mod system;
 pub mod usb;
 
+use crate::decode::video_input;
 use crate::model::{now_iso, Computer, Device, Link, Port, Power, Snapshot};
 use crate::win::{DevInfo, Key};
 use serde_json::{json, Value};
@@ -149,6 +150,8 @@ pub struct Collector {
     computer: Option<Computer>,
     laptop: Option<bool>,
     edid: HashMap<String, Option<system::Edid>>,
+    /// Entrée utilisée par chaque écran : demandée une fois par branchement (la question passe par le câble vidéo, lente)
+    inputs: HashMap<String, Option<u32>>,
 }
 
 impl Default for Collector {
@@ -159,7 +162,7 @@ impl Default for Collector {
 
 impl Collector {
     pub fn new() -> Self {
-        Collector { computer: None, laptop: None, edid: HashMap::new() }
+        Collector { computer: None, laptop: None, edid: HashMap::new(), inputs: HashMap::new() }
     }
 
     pub fn collect(&mut self) -> Snapshot {
@@ -228,6 +231,7 @@ impl Collector {
                 let mut p = Port::new(id, if g.iter().any(|&i| lanes[i].type_c) { "usb-c" } else { "usb-a" }, g.iter().any(|&i| lanes[i].usb3));
                 // 10 Gbit/s ou plus constaté : un appareil branché y fonctionne en SuperSpeedPlus
                 p.ss_plus = g.iter().any(|&i| lanes[i].connected && lanes[i].super_speed_plus);
+                p.seen_mbps = g.iter().filter(|&&i| lanes[i].connected).filter_map(|&i| lanes[i].ssp_mbps).find(|&v| v > 10000.0);
                 for &i in &g {
                     lane_port.insert(format!("{}|{}", lanes[i].hub.to_uppercase(), lanes[i].port), ports.len());
                 }
@@ -316,7 +320,7 @@ impl Collector {
                     0 => Some(1.5),
                     1 => Some(12.0),
                     2 => Some(480.0),
-                    3 => Some(if l.super_speed_plus { 10000.0 } else { 5000.0 }),
+                    3 => Some(if l.super_speed_plus { l.ssp_mbps.unwrap_or(10000.0) } else { 5000.0 }),
                     _ => None,
                 };
                 // Vitesse dont l'appareil est capable (repère une prise, un câble ou un hub trop lent)
@@ -452,10 +456,16 @@ impl Collector {
         // Types de liaison (D3DKMDT_VIDEO_OUTPUT_TECHNOLOGY) : 16 écran USB (DisplayLink…), 18 DisplayPort dans USB4
         let has_usbc = ports.iter().any(|p| p.kind == "usb-c");
         let mut raw_displays = Vec::new();
-        for t in system::display_targets() {
+        let targets = system::display_targets();
+        self.inputs.retain(|id, _| targets.iter().any(|t| t.gdi.is_some() && t.instance == *id)); // rebranché : redemandée
+        for t in targets {
             let instance = node(&t.instance).map(|n| n.id.clone()).unwrap_or(t.instance.clone());
             let id = format!("{instance}_0"); // même identifiant que la version 1.x (nom WMI)
-            raw_displays.push(json!({ "instance": id, "tech": t.tech, "output": t.output }));
+            let input = match &t.gdi {
+                Some(gdi) if matches!(t.tech, 5 | 10 | 18) => *self.inputs.entry(t.instance.clone()).or_insert_with(|| system::monitor_input(gdi)),
+                _ => None,
+            };
+            raw_displays.push(json!({ "instance": id, "tech": t.tech, "output": t.output, "input": input, "mode": t.mode.map(|m| m.info()) }));
             // Intégré (LVDS, eDP, UDI intégré, 0x80000000), virtuel (17) ou pas encore initialisé (-2) : ignoré
             if t.tech == 0x8000_0000 || t.tech == 0xFFFF_FFFE || matches!(t.tech, 6 | 11 | 13 | 17) {
                 continue;
@@ -483,6 +493,8 @@ impl Collector {
             if conn == "dp" && has_usbc {
                 d.add_info("note", "usbc-dp");
             }
+            d.add_info("mode", t.mode.map(|m| m.info()).unwrap_or(Value::Null));
+            d.add_info("input", input.and_then(video_input).map(Value::from).unwrap_or(Value::Null));
             d.port_type = Some(conn.into());
             d.output = (!t.output.is_empty()).then(|| t.output.clone());
             devices.push(d);
@@ -751,7 +763,7 @@ impl Collector {
                 "lanes": lanes.iter().map(|l| json!({
                     "hub": l.hub, "root": l.hub_is_root, "port": l.port, "user": l.user_connectable, "typeC": l.type_c,
                     "usb3": l.usb3, "companion": l.companion, "connected": l.connected, "speed": l.speed, "ssPlus": l.super_speed_plus,
-                    "ssCap": l.ss_capable, "sspCap": l.ssp_capable, "vid": format!("{:04X}", l.vid), "pid": format!("{:04X}", l.pid),
+                    "sspMbps": l.ssp_mbps, "ssCap": l.ss_capable, "sspCap": l.ssp_capable, "vid": format!("{:04X}", l.vid), "pid": format!("{:04X}", l.pid),
                     "isHub": l.is_hub, "ma": l.max_power_ma, "self": l.self_powered,
                     "ext": ext_root.contains_key(&l.hub.to_uppercase()),
                 })).collect::<Vec<_>>(),

@@ -31,15 +31,16 @@ prise est utilisée, par quoi, à quelle vitesse et avec quelle puissance**.
 ## Fonctionnalités
 
 - **Prises du PC** : chaque prise occupée (USB‑A, USB‑C, HDMI, DisplayPort, jack, Ethernet, Bluetooth, alimentation) avec l'appareil qui y est branché.
-- **Réseau en direct** : toutes les connexions (Ethernet, Wi‑Fi, 4G/5G, partage de connexion d'un téléphone en USB ou Bluetooth) avec leur débit reçu et envoyé, mis à jour chaque seconde, et un graphique de la dernière minute dans leur fiche. Pour le Wi‑Fi : nom du réseau, signal, norme (Wi‑Fi 5, 6, 6E, 7), bande et canal.
+- **Réseau en direct** : toutes les connexions (Ethernet, Wi‑Fi, 4G/5G, partage de connexion d'un téléphone en USB ou Bluetooth) avec leur débit reçu et envoyé, mis à jour chaque seconde (toutes les 3 secondes en arrière-plan), et un graphique de la dernière minute dans leur fiche. Pour le Wi‑Fi : nom du réseau, signal, norme (Wi‑Fi 5, 6, 6E, 7), bande et canal.
 - **Stations d'accueil** : un dock USB‑C (Lenovo, Dell, HP, générique…), USB (DisplayLink) ou Thunderbolt apparaît comme un seul appareil, avec ses écrans, son Ethernet et ce qui est branché dessus rangés en dessous. Une seule notification quand on le branche ou le débranche.
 - **Appareils connectés** : souris, claviers, clés USB et disques, écrans, casques, téléphones… avec la prise exacte, la vitesse négociée (12 Mbit/s, 480 Mbit/s, 5 Gbit/s…) et la puissance que chaque appareil USB demande.
-- **Conseils** : PrimaPorts signale un appareil qui tourne moins vite qu'il ne le pourrait (SSD sur une prise USB 2, hub ou câble trop lent) en proposant une prise libre plus rapide, et une prise qui doit fournir plus de courant qu'elle n'en garantit (hub non alimenté chargé de disques).
+- **Écrans** : définition, fréquence, entrée utilisée, prise qui le porte et consommation mesurée sur batterie.
+- **Conseils** : PrimaPorts signale un appareil qui tourne moins vite qu'il ne le pourrait (SSD sur une prise USB 2, hub ou câble trop lent) en proposant une prise libre plus rapide, et une prise qui doit fournir plus de courant qu'elle n'en garantit (hub non alimenté chargé de disques), et un écran réglé en dessous de sa définition ou de sa fréquence.
 - **Schéma du PC** : placez une fois chaque prise sur le côté du PC où elle se trouve (glisser-déposer ou clavier) ; les prises libres et occupées se repèrent d'un coup d'œil, et les conseils disent « à droite », « à l'arrière »…
 - **Vos appareils** : renommez-les (« Disque photos »), coupez les notifications d'un appareil bavard, éjectez un disque USB en toute sécurité depuis sa fiche (PrimaPorts dit quel programme bloque, le cas échéant).
 - **Bluetooth** : seuls les appareils réellement connectés apparaissent, avec leur niveau de batterie quand ils le communiquent.
 - **Alimentation** : puissance tirée du chargeur, recharge de la batterie, consommation du PC mesurée sur batterie, capacité et tension de la batterie.
-- **Temps réel** : un appareil apparaît dès qu'on le branche et disparaît dès qu'on le retire. Le journal d'activité garde la trace de chaque branchement.
+- **Temps réel** : un appareil apparaît dès qu'on le branche et disparaît dès qu'on le retire. Le journal d'activité garde la trace de chaque branchement, avec recherche, filtre et export.
 - **Discret** : fermer la fenêtre la range près de l'horloge. PrimaPorts continue de veiller et envoie une notification Windows à chaque branchement.
 - **À votre style** : six styles prêts à l'emploi (Prima, Bureau, Néon, Rétro, Bonbon, Nuit) ou un réglage fin : mode clair, sombre ou automatique, 8 couleurs d'accent ou une couleur libre, 4 ambiances, 4 packs d'icônes (Contour, Duo, Couleurs, Emoji), 4 logos (aussi pour l'icône près de l'horloge), coins, densité et police.
 - **Bilingue** : interface en français et en anglais, selon la langue de Windows ou au choix.
@@ -67,7 +68,7 @@ prise est utilisée, par quoi, à quelle vitesse et avec quelle puissance**.
 **Configuration requise :** Windows 10 ou 11, 64 bits. Aucun droit administrateur n'est nécessaire.
 PrimaPorts affiche son interface avec WebView2, déjà présent sur Windows 10 et 11 à jour (l'installeur l'ajoute si besoin).
 
-**Vous aviez la version 1.x ?** Désinstallez-la d'abord (*Paramètres* → *Applications*). Le journal, les réglages, les surnoms et la puissance du chargeur sont repris ; l'apparence choisie et le schéma du PC sont à refaire une fois.
+**Vous aviez la version 1.x ?** Vous pouvez la désinstaller (*Paramètres* → *Applications*) après avoir lancé celle-ci une fois. Le journal, les réglages, les surnoms et la puissance du chargeur sont repris ; l'apparence choisie et le schéma du PC sont à refaire une fois.
 
 ## Utilisation
 
@@ -90,7 +91,9 @@ PrimaPorts affiche son interface avec WebView2, déjà présent sur Windows 10 e
 PrimaPorts n'envoie rien : aucune connexion Internet de sa part, aucune télémétrie, aucun compte. Sa fenêtre est affichée par WebView2, le composant de Windows fondé sur Microsoft Edge, qui peut de son côté contacter Microsoft (mises à jour, par exemple).
 
 **Wi‑Fi** : Windows 11 (24H2 et suivants) réserve le nom du réseau et le signal aux applications autorisées à utiliser la localisation. PrimaPorts ne les demande que si vous cliquez sur « Afficher le nom et le signal » dans la fiche du Wi‑Fi, et ne lit jamais votre position.
-Le journal et les réglages restent sur votre PC, dans `%APPDATA%\PrimaPorts`.
+Le journal et les réglages restent sur votre PC, dans `%APPDATA%\PrimaPorts 2`. Au premier lancement, ils sont repris de `%APPDATA%\PrimaPorts`, le dossier de la version 1.x.
+
+**Un problème à signaler ?** Le menu **…** → **Fichier de diagnostic** enregistre le journal technique de PrimaPorts (plantages, erreurs, durées) et l'état du PC. Il est toujours anonyme et rien n'est envoyé : c'est vous qui le joignez.
 
 Avant de partager un export sur un forum, cochez **Exports anonymes** dans le menu **…** : le nom du PC, les numéros de série, les adresses MAC et Bluetooth, les noms des appareils Bluetooth (souvent « iPhone de Prénom »), ceux des téléphones, des volumes, du réseau Wi‑Fi et des connexions, et les noms que vous avez donnés à vos appareils sont retirés.
 
@@ -137,7 +140,7 @@ npm test
 cargo test --workspace
 ```
 
-`npm test` vérifie l'interface (textes, exports anonymes, apparence) ; `cargo test` le cœur (prises, conseils, réglages, journal) et, sous Windows, la collecte réelle, l'éjection et la surveillance.
+`npm test` vérifie les textes, les exports anonymes et l'apparence ; `npm run test:ui` l'interface dans Edge ; `cargo test` le cœur (prises, conseils, réglages, journal) et, sous Windows, la collecte réelle, l'éjection et la surveillance.
 
 Outils :
 - `cargo run --release -p primaports-core --bin primaports-collect` affiche l'instantané du PC en JSON (`--bench 30` : vitesse de la collecte) ;
@@ -150,11 +153,11 @@ Outils :
 
 | Dossier / fichier | Rôle |
 | --- | --- |
-| `crates/core/` | Cœur en Rust : collecte native (`collect/`), surveillance (`watch.rs`), prises et conseils (`ports.rs`), réglages et journal (`engine.rs`), textes des notifications (`text.rs`). |
+| `crates/core/` | Cœur en Rust : collecte native (`collect/`), surveillance (`watch.rs`), prises et conseils (`ports.rs`), réglages et journal (`engine.rs`), journal de diagnostic (`log.rs`), textes des notifications (`text.rs`). |
 | `src-tauri/` | Application Tauri : icône près de l'horloge, fenêtre, notifications, raccourci global, démarrage avec Windows, commandes appelées par l'interface. |
 | `ui/` | Interface (HTML, CSS, JavaScript) ; `ui/bridge.js` la relie au programme Rust, `ui/i18n.js` contient les textes français et anglais. |
 | `ui/privacy.js` | Exports anonymes. |
 | `ui/style.js` | Personnalisation : styles prêts à l'emploi, couleurs, ambiances, packs d'icônes et de logos. |
-| `test/` | Tests de l'interface (`npm test`). |
+| `test/` | Tests de l'interface (`npm test`, `npm run test:ui`). |
 | `tools/` | Comparaison avec l'ancien collecteur PowerShell (`legacy-collector/`), mesures de consommation. |
 | `build/` | Script qui génère les icônes (`python build/make-icons.py`). |

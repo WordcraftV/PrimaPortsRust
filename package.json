@@ -1,7 +1,7 @@
 {
   "name": "primaports",
   "productName": "PrimaPorts",
-  "version": "2.3.1",
+  "version": "2.4.0",
   "description": "Les ports actifs de votre PC, en temps réel / Your PC's active ports, in real time.",
   "author": "PrimaPorts",
   "license": "UNLICENSED",
@@ -10,9 +10,11 @@
     "dev": "tauri dev",
     "build": "tauri build",
     "test": "node --test \"test/*.test.js\"",
+    "test:ui": "node --test test/ui.browser.js",
     "test:rust": "cargo test --workspace"
   },
   "devDependencies": {
-    "@tauri-apps/cli": "^2.13.0"
+    "@tauri-apps/cli": "^2.13.0",
+    "playwright-core": "1.63.0"
   }
 }

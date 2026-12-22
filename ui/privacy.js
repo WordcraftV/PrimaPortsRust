@@ -68,5 +68,12 @@
     return s;
   }
 
-  return { anonymize, SENSITIVE };
+  /** Nom d'un événement du journal sans rien de personnel : ni surnom, ni nom de téléphone ou d'appareil Bluetooth */
+  function eventName(e, genericName = x => x.category || 'bluetooth') {
+    const { alias: _nickname, ...rest } = e;
+    const personal = e.category === 'phone' || /^bluetooth/.test(e.connection || '');
+    return personal && !e.nameKey ? { ...rest, name: genericName(e) } : rest;
+  }
+
+  return { anonymize, eventName, SENSITIVE };
 });

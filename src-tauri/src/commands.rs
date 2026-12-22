@@ -169,6 +169,7 @@ pub fn set_pref(app: AppHandle, s: State<'_, SharedState>, key: String, value: V
         let accel = value.as_str().filter(|a| SHORTCUTS.contains(a));
         if !apply_shortcut(&app, old.as_deref(), accel) {
             let _ = s.engine.lock().unwrap().set_pref("shortcut", &json!(old));
+            primaports_core::log::write("raccourci refusé : déjà pris par un autre programme");
             return Err(err("shortcut-taken"));
         }
     }
@@ -247,6 +248,12 @@ pub async fn save_file(app: AppHandle, name: String, content: String, filters: O
     let Some(path) = path.and_then(|p| p.into_path().ok()) else { return Ok(None) };
     std::fs::write(&path, content).map_err(|e| e.to_string())?;
     Ok(Some(path.display().to_string()))
+}
+
+/// Journal de diagnostic, joint par l'interface au fichier que l'utilisateur enregistre
+#[tauri::command]
+pub async fn diagnostic_log() -> Res<String> {
+    blocking(primaports_core::log::read).await
 }
 
 #[tauri::command]

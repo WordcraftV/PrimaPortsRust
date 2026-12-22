@@ -28,6 +28,8 @@
     reportContentHeight: h => { invoke('report_content_height', { h }).catch(() => {}); },
     onSnapshot: cb => { T.event.listen('snapshot', e => cb(e.payload)); },
     windowAction: action => invoke('window_action', { action }).catch(() => {}),
+    onMinimized: cb => { T.event.listen('minimized', e => cb(!!e.payload)); },
+    diagnosticLog: () => invoke('diagnostic_log'),
     setZoom: step => invoke('set_zoom', { step }),
   });
 })();

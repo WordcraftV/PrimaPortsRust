@@ -8,6 +8,8 @@ const IOCTL_DESCRIPTOR: u32 = 0x220410;
 const IOCTL_CONNECTION_EX: u32 = 0x220448;
 const IOCTL_CONNECTOR_PROPERTIES: u32 = 0x220458;
 const IOCTL_CONNECTION_EX_V2: u32 = 0x22045C;
+/// Windows 10 1809 et suivants (usbiodef.h : fonction 289)
+const IOCTL_SUPERSPEEDPLUS: u32 = 0x220484;
 const GENERIC_WRITE: u32 = 0x4000_0000;
 
 /// Une voie d'un hub USB (une prise physique = une voie USB 2 + ses voies USB 3 « compagnes »)
@@ -20,6 +22,8 @@ pub struct Lane {
     /// 0 low, 1 full, 2 high, 3 super
     pub speed: u8,
     pub super_speed_plus: bool,
+    /// Vitesse exacte en SuperSpeedPlus (10 ou 20 Gbit/s), si Windows la donne
+    pub ssp_mbps: Option<f64>,
     /// L'appareil pourrait aller plus vite : 5 Gbit/s, ou 10 Gbit/s et plus
     pub ss_capable: bool,
     pub ssp_capable: bool,
@@ -86,6 +90,15 @@ fn read_hub(path: &str, instance: &str, out: &mut Vec<Lane>) {
                 lane.speed = ci[23];
                 lane.is_hub = ci[24] != 0;
                 read_power(&h, &mut lane);
+                if lane.super_speed_plus {
+                    // USB_NODE_CONNECTION_SUPERSPEEDPLUS_INFORMATION : prise, longueur, attribut et voies en réception, puis en envoi
+                    let mut sp = [0u8; 24];
+                    sp[..4].copy_from_slice(&p.to_le_bytes());
+                    sp[4..8].copy_from_slice(&24u32.to_le_bytes());
+                    if h.ioctl_inout(IOCTL_SUPERSPEEDPLUS, &mut sp).is_some() {
+                        lane.ssp_mbps = crate::decode::superspeedplus_mbps(u32_at(&sp, 8), u32_at(&sp, 12));
+                    }
+                }
             }
         }
         out.push(lane);

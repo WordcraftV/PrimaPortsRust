@@ -1,5 +1,5 @@
 //! Moteur : réglages, préférences, surnoms, journal des branchements, estimation de la consommation.
-//! Même format de fichiers que PrimaPorts 1.x (`%APPDATA%\PrimaPorts\settings.json` et `history.json`) :
+//! Même format de fichiers que PrimaPorts 1.x (`settings.json` et `history.json`) :
 //! le journal et les réglages sont repris tels quels.
 use crate::model::{iso_from_ms, now_ms, Snapshot};
 use crate::ports;
@@ -171,6 +171,25 @@ fn parse(file: &Path) -> Option<Value> {
 fn strip_bom(b: &[u8]) -> &[u8] {
     b.strip_prefix(&[0xEF, 0xBB, 0xBF]).unwrap_or(b)
 }
+/// Premier lancement avec un nouveau dossier de données : reprend les fichiers de l'ancien, sans y toucher.
+/// Passe par un dossier temporaire : une copie interrompue ne laisse pas des réglages à moitié repris.
+pub fn adopt_data(old: &Path, new: &Path) -> std::io::Result<bool> {
+    if new.exists() || !old.is_dir() {
+        return Ok(false);
+    }
+    let tmp = with_suffix(new, ".tmp");
+    let _ = fs::remove_dir_all(&tmp);
+    fs::create_dir_all(&tmp)?;
+    for f in ["settings.json", "history.json", "window.json", "icon.json"] {
+        let from = [old.join(f), bak_path(&old.join(f))].into_iter().find(|p| parse(p).is_some());
+        if let Some(from) = from {
+            fs::copy(from, tmp.join(f))?;
+        }
+    }
+    fs::rename(&tmp, new)?;
+    Ok(true)
+}
+
 fn with_suffix(file: &Path, suffix: &str) -> PathBuf {
     let mut s = file.as_os_str().to_owned();
     s.push(suffix);
@@ -653,6 +672,23 @@ mod tests {
         assert!(bak_path(&dir.join("history.json")).exists());
         e.clear_history();
         assert!(!bak_path(&dir.join("history.json")).exists());
+    }
+
+    #[test]
+    fn dossier_de_donnees_repris_une_seule_fois() {
+        let base = tmpdir();
+        let (old, new) = (base.join("PrimaPorts"), base.join("PrimaPorts 2"));
+        let _ = fs::remove_dir_all(&base);
+        assert!(!adopt_data(&old, &new).unwrap(), "rien à reprendre");
+        Engine::open(&old).set_name("A", "Disque photos").unwrap();
+        fs::write(old.join("Cookies"), "autre version").unwrap();
+        assert!(adopt_data(&old, &new).unwrap());
+        assert!(!new.join("Cookies").exists() && old.join("settings.json").exists());
+        let mut e = Engine::open(&new);
+        assert_eq!(e.settings.names["A"], "Disque photos");
+        e.set_name("A", "Autre").unwrap();
+        assert!(!adopt_data(&old, &new).unwrap());
+        assert_eq!(Engine::open(&old).settings.names["A"], "Disque photos", "les deux versions ne se gênent plus");
     }
 
     #[test]

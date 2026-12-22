@@ -40,6 +40,30 @@ mod imp {
         open_at_login()
     }
 
+    /// Version portable : aucun raccourci du menu Démarrer ne déclare PrimaPorts, et Windows ignore alors ses
+    /// notifications. Le nom de l'application est déclaré pour l'utilisateur, comme le prévoit Windows pour les
+    /// programmes sans installation. Version installée (désinstalleur à côté du programme) : rien à faire.
+    pub fn register_notifications(id: &str) {
+        let installed = std::env::current_exe().ok().and_then(|e| Some(e.parent()?.join("uninstall.exe").exists())).unwrap_or(true);
+        let path = format!(r"Software\Classes\AppUserModelId\{id}");
+        if installed || Key::open(HKEY_CURRENT_USER, &path).and_then(|k| k.string("DisplayName")).is_some() {
+            return;
+        }
+        unsafe {
+            let mut key: HKEY = std::ptr::null_mut();
+            if RegCreateKeyExW(HKEY_CURRENT_USER, wide(&path).as_ptr(), 0, std::ptr::null(), 0, KEY_SET_VALUE, std::ptr::null(), &mut key, std::ptr::null_mut()) != ERROR_SUCCESS {
+                return;
+            }
+            let (name, data) = (wide("DisplayName"), wide(VALUE));
+            RegSetValueExW(key, name.as_ptr(), 0, REG_SZ, data.as_ptr() as *const u8, (data.len() * 2) as u32);
+            RegCloseKey(key);
+        }
+    }
+
+    pub fn windows_build() -> String {
+        Key::open(HKEY_LOCAL_MACHINE, r"SOFTWARE\Microsoft\Windows NT\CurrentVersion").and_then(|k| k.string("CurrentBuildNumber")).unwrap_or_default()
+    }
+
     pub fn locale() -> String {
         let mut buf = [0u16; 85];
         let n = unsafe { GetUserDefaultLocaleName(buf.as_mut_ptr(), buf.len() as i32) };
@@ -59,14 +83,22 @@ mod imp {
     pub fn set_open_at_login(_: bool) -> bool {
         false
     }
+    pub fn register_notifications(_: &str) {}
+    pub fn windows_build() -> String {
+        String::new()
+    }
     pub fn locale() -> String {
         std::env::var("LANG").unwrap_or_default()
     }
 }
 
-pub use imp::{locale, open_at_login, set_open_at_login};
+pub use imp::{locale, open_at_login, register_notifications, set_open_at_login, windows_build};
 
-/// Dossier des données : le même que PrimaPorts 1.x (`%APPDATA%\PrimaPorts`), journal et réglages repris
+/// Dossier des données : `%APPDATA%\PrimaPorts 2`. Au premier lancement, journal et réglages sont repris de
+/// `%APPDATA%\PrimaPorts`, celui de la version 1.x : les deux versions peuvent tourner sans s'écraser l'une l'autre.
 pub fn data_dir() -> PathBuf {
-    std::env::var_os("APPDATA").map(PathBuf::from).unwrap_or_else(std::env::temp_dir).join("PrimaPorts")
+    let base = std::env::var_os("APPDATA").map(PathBuf::from).unwrap_or_else(std::env::temp_dir);
+    let dir = base.join("PrimaPorts 2");
+    let _ = primaports_core::engine::adopt_data(&base.join("PrimaPorts"), &dir);
+    dir
 }

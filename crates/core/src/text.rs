@@ -39,6 +39,9 @@ pub const STRINGS: &[(&str, &str, &str)] = &[
     ("adv.speed.gen1", "{name} fonctionne à {rate} alors qu’il est compatible {cap} : la prise ou le câble le limitent.", "{name} runs at {rate} although it supports {cap}: the port or the cable limits it."),
     ("adv.speed.unknown", "{name} fonctionne à {rate} alors qu’il est compatible {cap}.", "{name} runs at {rate} although it supports {cap}."),
     ("adv.speed.better", "À brancher plutôt sur la prise {port}.", "Better plug it into port {port}."),
+    ("adv.screen", "Écran sous-employé", "Display below its best"),
+    ("adv.screen.size", "{name} affiche {now} alors que sa définition d’origine est {best} : l’image est moins nette. À régler dans Paramètres → Système → Affichage.", "{name} shows {now} although its native resolution is {best}: the picture is less sharp. Change it in Settings → System → Display."),
+    ("adv.screen.hz", "{name} tourne à {now} alors qu’il peut monter à {best} à cette définition. À régler dans Paramètres → Système → Affichage → Affichage avancé.", "{name} runs at {now} although it can reach {best} at this resolution. Change it in Settings → System → Display → Advanced display."),
     ("adv.power", "Prise très sollicitée", "Port under strain"),
     ("adv.power.text", "Les appareils branchés sur {port} demandent jusqu’à {w} W, plus que les {max} W qu’elle garantit. Si l’un d’eux se déconnecte tout seul, utilisez un hub alimenté.", "The devices on {port} ask for up to {w} W, more than the {max} W it guarantees. If one of them disconnects by itself, use a powered hub."),
 ];
@@ -190,6 +193,10 @@ impl Text {
             );
         }
         let name = a.device_id.as_deref().and_then(|id| s.device(id)).map(|d| self.device_name(d)).unwrap_or_default();
+        if a.kind == "screen" {
+            let text = |v: &Option<String>| v.clone().unwrap_or_default();
+            return (self.t("adv.screen", &[]), self.t(&format!("adv.screen.{}", a.cause.as_deref().unwrap_or("hz")), &[("name", name), ("now", text(&a.now)), ("best", text(&a.best))]));
+        }
         let mut text = self.t(
             &format!("adv.speed.{}", a.cause.as_deref().unwrap_or("unknown")),
             &[("name", name), ("rate", self.rate(a.mbps.unwrap_or(0.0))), ("cap", self.rate(a.capable_mbps.unwrap_or(0.0))), ("port", place(&a.port_ref))],
@@ -228,6 +235,8 @@ mod tests {
         let (title, text) = fr.advice(&a, &s);
         assert_eq!(title, "Peut aller plus vite");
         assert_eq!(text, "Disque photos fonctionne à 480 Mbit/s alors qu’il est compatible 5 Gbit/s : la prise USB‑A 2.0 n°2 est en USB 2. À brancher plutôt sur la prise USB‑A 3.");
+        let a = Advice { kind: "screen".into(), device_id: Some("X".into()), cause: Some("hz".into()), now: Some("60 Hz".into()), best: Some("144 Hz".into()), ..Default::default() };
+        assert!(fr.advice(&a, &s).1.starts_with("Disque photos tourne à 60 Hz alors qu’il peut monter à 144 Hz"));
         assert_eq!(Lang::resolve("auto", "fr-CA"), Lang::Fr);
         assert_eq!(Lang::resolve("auto", "de-DE"), Lang::En);
     }

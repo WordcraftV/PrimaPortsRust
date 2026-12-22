@@ -1,5 +1,6 @@
 //! Écrans, batterie, réseau filaire, disques et volumes, ordinateur : lus directement auprès de Windows
 //! (sans WMI, bien plus rapide et sans service à réveiller).
+use crate::decode::{merge_batteries, Mode};
 use crate::win::{from_wide, i32_at, multi_wide, u32_at, u64_at, wide, DevInfo, Handle, Key};
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -7,6 +8,7 @@ use std::sync::{Mutex, OnceLock};
 use std::time::{Duration, Instant};
 use windows_sys::Win32::Devices::Display::*;
 use windows_sys::Win32::Foundation::*;
+use windows_sys::Win32::Graphics::Gdi::*;
 use windows_sys::Win32::NetworkManagement::IpHelper::{FreeMibTable, GetIfTable2, MIB_IF_TABLE2};
 use windows_sys::Win32::NetworkManagement::WiFi::*;
 use windows_sys::Win32::Storage::FileSystem::*;
@@ -24,6 +26,9 @@ pub struct Target {
     /// Sortie vidéo du PC qui porte l'écran (carte graphique + connecteur) : toujours la même prise physique,
     /// quel que soit l'écran branché. Empreinte courte, sans rien d'identifiant.
     pub output: String,
+    /// Écran allumé dans le bureau : nom Windows (« \\\\.\\DISPLAY2 ») et affichage en cours
+    pub gdi: Option<String>,
+    pub mode: Option<Mode>,
 }
 
 /// Empreinte FNV-1a 64 bits (12 caractères hexadécimaux)
@@ -64,7 +69,13 @@ pub fn display_targets() -> Vec<Target> {
             }
             let path = from_wide(&name.monitorDevicePath);
             let Some(instance) = instance_from_path(&path) else { continue };
-            if out.iter().any(|t| t.instance.eq_ignore_ascii_case(&instance)) {
+            // Chemin actif : l'écran fait partie du bureau, Windows lui donne un nom et un affichage
+            let gdi = (p.flags & DISPLAYCONFIG_PATH_ACTIVE != 0).then(|| source_name(p)).flatten();
+            let mode = gdi.as_deref().and_then(|g| display_mode(g, p));
+            if let Some(t) = out.iter_mut().find(|t| t.instance.eq_ignore_ascii_case(&instance)) {
+                if t.gdi.is_none() {
+                    (t.gdi, t.mode) = (gdi, mode);
+                }
                 continue; // même écran vu par plusieurs chemins
             }
             let mut adapter: DISPLAYCONFIG_ADAPTER_NAME = std::mem::zeroed();
@@ -73,10 +84,90 @@ pub fn display_targets() -> Vec<Target> {
             adapter.header.adapterId = p.targetInfo.adapterId;
             let adapter_path = if DisplayConfigGetDeviceInfo(&mut adapter.header) == 0 { from_wide(&adapter.adapterDevicePath) } else { String::new() };
             let output = if adapter_path.is_empty() { String::new() } else { fingerprint(&format!("{adapter_path}|{}|{}", name.outputTechnology, name.connectorInstance)) };
-            out.push(Target { instance, tech: name.outputTechnology as u32, friendly: from_wide(&name.monitorFriendlyDeviceName), output });
+            out.push(Target { instance, tech: name.outputTechnology as u32, friendly: from_wide(&name.monitorFriendlyDeviceName), output, gdi, mode });
         }
     }
     out
+}
+
+unsafe fn source_name(p: &DISPLAYCONFIG_PATH_INFO) -> Option<String> {
+    let mut src: DISPLAYCONFIG_SOURCE_DEVICE_NAME = std::mem::zeroed();
+    src.header.r#type = DISPLAYCONFIG_DEVICE_INFO_GET_SOURCE_NAME;
+    src.header.size = std::mem::size_of::<DISPLAYCONFIG_SOURCE_DEVICE_NAME>() as u32;
+    src.header.adapterId = p.sourceInfo.adapterId;
+    src.header.id = p.sourceInfo.id;
+    (DisplayConfigGetDeviceInfo(&mut src.header) == 0).then(|| from_wide(&src.viewGdiDeviceName)).filter(|n| !n.is_empty())
+}
+
+/// Définition et fréquence en cours, fréquence la plus haute à cette définition, définition d'origine de l'écran
+unsafe fn display_mode(gdi: &str, p: &DISPLAYCONFIG_PATH_INFO) -> Option<Mode> {
+    let name = wide(gdi);
+    let mut dm: DEVMODEW = std::mem::zeroed();
+    dm.dmSize = std::mem::size_of::<DEVMODEW>() as u16;
+    if EnumDisplaySettingsW(name.as_ptr(), ENUM_CURRENT_SETTINGS, &mut dm) == 0 || dm.dmPelsWidth == 0 {
+        return None;
+    }
+    let mut m = Mode { w: dm.dmPelsWidth, h: dm.dmPelsHeight, hz: dm.dmDisplayFrequency, max_hz: dm.dmDisplayFrequency, ..Default::default() };
+    for i in 0..4096 {
+        if EnumDisplaySettingsW(name.as_ptr(), i, &mut dm) == 0 {
+            break;
+        }
+        let interlaced = dm.Anonymous2.dmDisplayFlags & DM_INTERLACED != 0;
+        if (dm.dmPelsWidth, dm.dmPelsHeight) == (m.w, m.h) && !interlaced {
+            m.max_hz = m.max_hz.max(dm.dmDisplayFrequency);
+        }
+    }
+    let mut pref: DISPLAYCONFIG_TARGET_PREFERRED_MODE = std::mem::zeroed();
+    pref.header.r#type = DISPLAYCONFIG_DEVICE_INFO_GET_TARGET_PREFERRED_MODE;
+    pref.header.size = std::mem::size_of::<DISPLAYCONFIG_TARGET_PREFERRED_MODE>() as u32;
+    pref.header.adapterId = p.targetInfo.adapterId;
+    pref.header.id = p.targetInfo.id;
+    if DisplayConfigGetDeviceInfo(&mut pref.header) == 0 {
+        (m.native_w, m.native_h) = (pref.width, pref.height);
+    }
+    Some(m)
+}
+
+/// Entrée que l'écran dit utiliser (DDC/CI, code VCP 60) : lecture seule, par le câble vidéo. Beaucoup d'écrans
+/// portables ne répondent pas. Un pilote peut rester bloqué : deux secondes au plus, dans un fil à part.
+pub fn monitor_input(gdi: &str) -> Option<u32> {
+    let gdi = gdi.to_string();
+    let (tx, rx) = std::sync::mpsc::channel();
+    std::thread::Builder::new().name("primaports-ddc".into()).spawn(move || tx.send(read_input(&gdi))).ok()?;
+    rx.recv_timeout(Duration::from_secs(2)).ok()?
+}
+
+fn read_input(gdi: &str) -> Option<u32> {
+    unsafe extern "system" fn each(h: HMONITOR, _: HDC, _: *mut RECT, list: LPARAM) -> windows_sys::core::BOOL {
+        (*(list as *mut Vec<HMONITOR>)).push(h);
+        1
+    }
+    unsafe {
+        let mut all: Vec<HMONITOR> = Vec::new();
+        EnumDisplayMonitors(std::ptr::null_mut(), std::ptr::null(), Some(each), &mut all as *mut _ as LPARAM);
+        let h = all.into_iter().find(|&h| {
+            let mut info: MONITORINFOEXW = std::mem::zeroed();
+            info.monitorInfo.cbSize = std::mem::size_of::<MONITORINFOEXW>() as u32;
+            GetMonitorInfoW(h, &mut info as *mut _ as *mut MONITORINFO) != 0 && from_wide(&info.szDevice).eq_ignore_ascii_case(gdi)
+        })?;
+        // Écrans dupliqués : plusieurs écrans derrière un même nom, impossible de savoir lequel répond
+        let mut n = 0u32;
+        if GetNumberOfPhysicalMonitorsFromHMONITOR(h, &mut n) == 0 || n != 1 {
+            return None;
+        }
+        let mut monitor: [PHYSICAL_MONITOR; 1] = std::mem::zeroed();
+        if GetPhysicalMonitorsFromHMONITOR(h, 1, monitor.as_mut_ptr()) == 0 {
+            return None;
+        }
+        let handle = monitor[0].hPhysicalMonitor;
+        // Liaison lente et parfois bruitée : un deuxième essai
+        let value = (0..2).find_map(|_| {
+            let (mut kind, mut now, mut max) = (0, 0u32, 0u32);
+            (GetVCPFeatureAndVCPFeatureReply(handle, 0x60, &mut kind, &mut now, &mut max) != 0).then_some(now)
+        });
+        DestroyPhysicalMonitors(1, monitor.as_ptr());
+        value
+    }
 }
 
 pub use crate::edid::{instance_from_path, parse_edid, Edid};
@@ -87,15 +178,7 @@ pub fn read_edid(instance: &str) -> Option<Edid> {
 }
 
 // ------------------------------------------------------------------ alimentation
-#[derive(Default)]
-pub struct Battery {
-    pub charging: bool,
-    /// mW : positif en charge, négatif en décharge
-    pub rate: Option<i32>,
-    pub voltage_mv: Option<u32>,
-    pub remaining_mwh: Option<u32>,
-    pub full_mwh: Option<u32>,
-}
+pub use crate::decode::Battery;
 
 pub fn system_power() -> SYSTEM_POWER_STATUS {
     let mut s: SYSTEM_POWER_STATUS = unsafe { std::mem::zeroed() };
@@ -139,10 +222,13 @@ const IOCTL_BATTERY_QUERY_INFORMATION_: u32 = 0x294044;
 const IOCTL_BATTERY_QUERY_STATUS_: u32 = 0x29404C;
 const UNKNOWN: u32 = 0xFFFF_FFFF;
 
-/// Première batterie du PC (comme l'ancienne version) : état, débit, tension, capacités
+/// Batterie du PC (toutes ensemble s'il en a plusieurs) : état, débit, tension, capacités
 pub fn battery() -> Option<Battery> {
-    let (path, _) = DevInfo::interfaces(&GUID_DEVICE_BATTERY).into_iter().next()?;
-    let h = Handle::open(&path, 0x8000_0000 | 0x4000_0000)?;
+    merge_batteries(DevInfo::interfaces(&GUID_DEVICE_BATTERY).iter().filter_map(|(path, _)| read_battery(path)).collect())
+}
+
+fn read_battery(path: &str) -> Option<Battery> {
+    let h = Handle::open(path, 0x8000_0000 | 0x4000_0000)?;
     let mut tag = [0u8; 4];
     h.ioctl(IOCTL_BATTERY_QUERY_TAG_, Some(&0u32.to_le_bytes()), &mut tag)?;
     let tag = u32::from_le_bytes(tag);
@@ -156,6 +242,7 @@ pub fn battery() -> Option<Battery> {
     let mut info = [0u8; 64];
     if h.ioctl(IOCTL_BATTERY_QUERY_INFORMATION_, Some(&q), &mut info).is_some() {
         let relative = u32_at(&info, 0) & 0x4000_0000 != 0; // capacités en %, pas en mWh
+        b.backup = u32_at(&info, 0) & 0x2000_0000 != 0; // BATTERY_IS_SHORT_TERM : onduleur
         let full = u32_at(&info, 16);
         if !relative && full != 0 && full != UNKNOWN {
             b.full_mwh = Some(full);

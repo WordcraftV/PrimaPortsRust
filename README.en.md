@@ -38,7 +38,7 @@ window: one glance tells you **which port is in use, by what, at what speed and 
 - **Your devices**: rename them ("Photo drive"), silence a chatty device, safely eject a USB drive from its details (PrimaPorts tells you which program is blocking, if any).
 - **Bluetooth**: only devices that are actually connected are shown, with their battery level when they report it.
 - **Power**: power drawn from the charger, battery charging rate, PC consumption measured on battery, battery capacity and voltage.
-- **Real time**: a device appears as soon as it is plugged in and disappears as soon as it is removed. The activity log keeps track of every connection.
+- **Real time**: a device appears as soon as it is plugged in and disappears as soon as it is removed. The activity log keeps track of every connection, with search, filter and export.
 - **Unobtrusive**: closing the window sends it to the system tray. PrimaPorts keeps watching and shows a Windows notification for every connection.
 - **Your style**: six ready-made styles (Prima, Office, Neon, Retro, Candy, Night) or fine-tuning: light, dark or automatic mode, 8 accent colors or any color, 4 ambiances, 4 icon packs (Outline, Duo, Colors, Emoji), 4 logos (also used for the tray icon), corners, density and font.
 - **Bilingual**: English and French interface, following your Windows language or your own choice.
@@ -66,7 +66,7 @@ window: one glance tells you **which port is in use, by what, at what speed and 
 **Requirements:** Windows 10 or 11, 64-bit. No administrator rights needed.
 PrimaPorts renders its interface with WebView2, already present on up-to-date Windows 10 and 11 (the installer adds it if needed).
 
-**Upgrading from 1.x?** Uninstall it first (*Settings* → *Apps*). The activity log, settings, device names and charger wattage are kept; the chosen appearance and the PC map need to be set up once again.
+**Upgrading from 1.x?** You can uninstall it (*Settings* → *Apps*) once you have launched this version. The activity log, settings, device names and charger wattage are kept; the chosen appearance and the PC map need to be set up once again.
 
 ## Usage
 
@@ -89,7 +89,9 @@ PrimaPorts renders its interface with WebView2, already present on up-to-date Wi
 PrimaPorts sends nothing: no internet connection of its own, no telemetry, no account. Its window is displayed by WebView2, the Windows component based on Microsoft Edge, which may contact Microsoft by itself (for updates, for example).
 
 **Wi‑Fi**: Windows 11 (24H2 and later) only shares the network name and signal with apps allowed to use location. PrimaPorts only asks for them when you click "Show name and signal" in the Wi‑Fi details, and never reads your position.
-The activity log and settings stay on your PC, in `%APPDATA%\PrimaPorts`.
+The activity log and settings stay on your PC, in `%APPDATA%\PrimaPorts 2`. On first launch they are copied from `%APPDATA%\PrimaPorts`, the 1.x folder.
+
+**Reporting a problem?** The **…** menu → **Diagnostic file** saves PrimaPorts' technical log (crashes, errors, durations) and the state of the PC. It is always anonymous and nothing is sent: you attach it yourself.
 
 Before sharing an export on a forum, tick **Anonymous exports** in the **…** menu: the PC name, serial numbers, MAC and Bluetooth addresses, Bluetooth device names (often "Firstname's iPhone"), phone, volume, Wi‑Fi network and connection names, and the names you gave your devices are removed.
 
@@ -136,7 +138,7 @@ npm test
 cargo test --workspace
 ```
 
-`npm test` checks the interface (strings, anonymous exports, appearance); `cargo test` checks the core (ports, tips, settings, activity log) and, on Windows, the real scan, ejection and monitoring.
+`npm test` checks strings, anonymous exports and appearance; `npm run test:ui` the interface in Edge; `cargo test` checks the core (ports, tips, settings, activity log) and, on Windows, the real scan, ejection and monitoring.
 
 Tools:
 - `cargo run --release -p primaports-core --bin primaports-collect` prints the PC snapshot as JSON (`--bench 30`: scan speed);
@@ -149,11 +151,11 @@ On every push to GitHub, continuous integration (`.github/workflows/ci.yml`) run
 
 | Folder / file | Purpose |
 | --- | --- |
-| `crates/core/` | Rust core: native collection (`collect/`), monitoring (`watch.rs`), ports and tips (`ports.rs`), settings and activity log (`engine.rs`), notification strings (`text.rs`). |
+| `crates/core/` | Rust core: native collection (`collect/`), monitoring (`watch.rs`), ports and tips (`ports.rs`), settings and activity log (`engine.rs`), diagnostic log (`log.rs`), notification strings (`text.rs`). |
 | `src-tauri/` | Tauri app: tray icon, window, notifications, global shortcut, start with Windows, commands called by the interface. |
 | `ui/` | User interface (HTML, CSS, JavaScript); `ui/bridge.js` connects it to the Rust program, `ui/i18n.js` holds the English and French strings. |
 | `ui/privacy.js` | Anonymous exports. |
 | `ui/style.js` | Customization: ready-made styles, colors, ambiances, icon and logo packs. |
-| `test/` | Interface tests (`npm test`). |
+| `test/` | Interface tests (`npm test`, `npm run test:ui`). |
 | `tools/` | Comparison with the former PowerShell collector (`legacy-collector/`), consumption measurements. |
 | `build/` | Script that generates the icons (`python build/make-icons.py`). |

@@ -98,6 +98,9 @@ pub struct Port {
     pub kind: String,
     pub usb3: bool,
     pub ss_plus: bool,
+    /// Vitesse constatée au-delà de 10 Gbit/s (USB 3.2 Gen 2x2)
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub seen_mbps: Option<f64>,
     pub n: Option<u32>,
     pub device_id: Option<String>,
     pub link: Option<Link>,
@@ -150,7 +153,7 @@ pub struct Computer {
     pub os: String,
 }
 
-/// Conseil : appareil ralenti (`speed`) ou prise trop sollicitée (`power`)
+/// Conseil : appareil ralenti (`speed`), prise trop sollicitée (`power`), écran en dessous de ses capacités (`screen`)
 #[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq)]
 #[serde(rename_all = "camelCase", default)]
 pub struct Advice {
@@ -170,6 +173,11 @@ pub struct Advice {
     pub watts: Option<f64>,
     #[serde(rename = "budgetW", skip_serializing_if = "Option::is_none")]
     pub budget_w: Option<f64>,
+    /// Écran : réglage en cours et réglage possible (« 60 Hz », « 144 Hz »)
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub now: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub best: Option<String>,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq)]

@@ -4,6 +4,7 @@
 //! - après un changement d'alimentation, Windows met quelques secondes à mesurer la puissance : seconde collecte à 8 s ;
 //! - filet de sécurité (Bluetooth, batterie) : une collecte toutes les 30 s fenêtre ouverte, toutes les 5 min sinon.
 use crate::{tray, window, SharedState};
+use primaports_core::log;
 use primaports_core::model::{Advice, Snapshot};
 use serde_json::{json, Value};
 use std::sync::mpsc::{channel, Receiver, RecvTimeoutError, Sender};
@@ -18,6 +19,7 @@ const DEBOUNCE: Duration = Duration::from_millis(800);
 const POWER_SETTLE: Duration = Duration::from_secs(8);
 const TICK_VISIBLE: Duration = Duration::from_secs(30);
 const TICK_HIDDEN: Duration = Duration::from_secs(300);
+const SLOW: Duration = Duration::from_secs(3);
 
 #[derive(Clone, Debug, serde::Serialize)]
 pub struct EjectResult {
@@ -114,6 +116,7 @@ fn run(app: AppHandle, rx: Receiver<Req>) {
     let mut due: Option<Instant> = None;
     let mut recheck: Option<Instant> = None;
     let mut last: Option<Instant> = None;
+    let mut counts: Option<(usize, usize)> = None;
     loop {
         let tick = if window::visible(&app) { TICK_VISIBLE } else { TICK_HIDDEN };
         let fallback = last.map(|l| l + tick);
@@ -144,6 +147,7 @@ fn run(app: AppHandle, rx: Receiver<Req>) {
                 }
                 Req::Eject(target, reply) => {
                     let r = do_eject(&target);
+                    log::write(&format!("éjection : code {}, refus {}", r.code, r.veto));
                     // Le disque disparaît : on n'attend pas l'événement Windows pour mettre l'affichage à jour
                     if r.ok {
                         due = Some(Instant::now() + Duration::from_millis(600));
@@ -162,9 +166,15 @@ fn run(app: AppHandle, rx: Receiver<Req>) {
         }
         due = None;
         #[cfg(windows)]
-        primaports_core::collect::system::want_wifi_details(window::get(&app).is_some());
+        primaports_core::collect::system::want_wifi_details(window::get(&app).is_some() && !window::minimized(&app));
         let snap = source.collect();
         last = Some(Instant::now());
+        // Au journal : seulement ce qui change, ou une collecte anormalement longue
+        let (seen, took) = ((snap.devices.len(), snap.ports.len()), t.elapsed());
+        if counts != Some(seen) || took > SLOW {
+            log::write(&format!("collecte : {} appareils, {} prises, {} ms", seen.0, seen.1, took.as_millis()));
+            counts = Some(seen);
+        }
         publish(&app, snap, &mut waiters);
     }
 }
@@ -247,5 +257,7 @@ fn notify_events(app: &AppHandle, shared: &SharedState, s: &Snapshot, events: &[
 }
 
 pub fn notify(app: &AppHandle, title: &str, body: &str) {
-    let _ = app.notification().builder().title(title).body(body).show();
+    if let Err(e) = app.notification().builder().title(title).body(body).show() {
+        log::write(&format!("notification refusée : {e}"));
+    }
 }

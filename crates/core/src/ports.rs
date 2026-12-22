@@ -1,6 +1,7 @@
 //! Rapprochement des écrans et des prises, puissance par prise, conseils.
 //! Le collecteur remonte des faits bruts ; ce module en déduit quelle prise USB‑C porte un écran DisplayPort,
 //! ce que chaque prise fournit comme courant, et ce qui ralentit un appareil.
+use crate::decode::{Mode, USB_C_INPUT};
 use crate::model::{Advice, Device, Link, Snapshot};
 use serde_json::json;
 use std::collections::BTreeMap;
@@ -241,6 +242,18 @@ pub fn link_displays(s: &mut Snapshot, docks: &[String], mem: &Memory) -> Vec<(S
                 d.info.retain(|(k, _)| k != "note");
                 d.info.push(("note".into(), if any_dock { "usbc-or-dock" } else { "usbc-which" }.into()));
                 d.info.push(("supply".into(), "usbc-pd".into()));
+            }
+        }
+    }
+    //    PC fixe dont l'écran dit recevoir l'image par son entrée USB‑C : le câble part sans doute d'une prise USB‑C du PC.
+    //    Simple indication : l'écran peut aussi être sur un autre PC, ou le câble partir d'une prise DisplayPort
+    if !any_dock && s.ports.iter().any(|p| p.kind == "usb-c") {
+        for &di in &left {
+            let d = &mut s.devices[di];
+            if d.port_ref.is_none() && d.connection == "dp" && d.port_type.as_deref() != Some("usb-c") && d.info_str("input") == Some(USB_C_INPUT) {
+                d.port_type = Some("usb-c".into());
+                d.info.retain(|(k, _)| k != "note");
+                d.info.push(("note".into(), "usbc-input".into()));
             }
         }
     }
@@ -493,6 +506,21 @@ pub fn compute_advice(s: &mut Snapshot) {
             }
         }
     }
+    // Écran réglé en dessous de ce qu'il sait faire (définition ou fréquence)
+    for d in s.devices.iter().filter(|d| d.category == "display") {
+        let mode = d.info.iter().find(|(k, _)| k == "mode").and_then(|(_, v)| Mode::from_info(v));
+        if let Some((cause, now, best)) = mode.and_then(|m| m.below()) {
+            advice.push(Advice {
+                key: format!("screen:{}", d.id),
+                kind: "screen".into(),
+                device_id: Some(d.id.clone()),
+                cause: Some(cause.into()),
+                now: Some(now),
+                best: Some(best),
+                ..Default::default()
+            });
+        }
+    }
     s.advice = advice;
 }
 
@@ -520,6 +548,20 @@ pub fn enrich_with(s: &mut Snapshot, mem: &Memory) -> Vec<(String, String)> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn ecran_en_dessous_de_ses_capacites_et_entree_usbc() {
+        let mut d = display("D", "DEL", "dp");
+        d.add_info("mode", json!({ "w": 2560, "h": 1440, "hz": 60, "maxHz": 144, "nativeW": 2560, "nativeH": 1440 }));
+        d.add_info("input", USB_C_INPUT);
+        let mut s = Snapshot { ports: vec![port("c1", "usb-c", None, None)], devices: vec![d], ..Default::default() };
+        enrich(&mut s);
+        let a = &s.advice[0];
+        assert_eq!((a.key.as_str(), a.kind.as_str(), a.cause.as_deref(), a.now.as_deref(), a.best.as_deref()), ("screen:D", "screen", Some("hz"), Some("60 Hz"), Some("144 Hz")));
+        // PC fixe : l'écran dit utiliser son entrée USB‑C, sans que la prise du PC soit certaine
+        let d = &s.devices[0];
+        assert_eq!((d.port_type.as_deref(), d.port_ref.as_deref(), d.info_str("note")), (Some("usb-c"), None, Some("usbc-input")));
+    }
 
     /// Un onduleur USB donne une « batterie » à un PC fixe : ce n'est pas un portable pour autant
     #[test]
