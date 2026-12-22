@@ -2,6 +2,7 @@
 # suivi d'une ligne de fin. Garder le processus chaud évite ~2 s d'initialisation CIM par collecte.
 # Une ligne "eject <identifiant en base64>" demande à Windows d'éjecter un disque USB (même format de réponse).
 # Une ligne "netstats" renvoie les compteurs de chaque connexion réseau (débit en direct, fenêtre ouverte seulement).
+# Une ligne "wifi off|allowed|asked" (sans réponse) dit si le nom et le signal du Wi‑Fi peuvent être lus (voir Devices.cs).
 # Une ligne "power" renvoie l'état de l'alimentation (mesure de la consommation d'un écran, à la demande).
 #
 # Au démarrage, l'application envoie sur stdin trois lignes en base64 (UTF-8) : Devices.cs,
@@ -43,6 +44,9 @@ while ($true) {
         if ($loadError) { $json = Format-Error $loadError }
         else { try { $json = [PrimaPorts.Net]::Samples() } catch { $json = Format-Error $_ } }
         Write-Answer $json
+    }
+    elseif ($line.StartsWith('wifi ')) {
+        if (-not $loadError) { [PrimaPorts.Net]::WifiMode = $line.Substring(5) }
     }
     elseif ($line -eq 'power') {
         if ($loadError) { $json = Format-Error $loadError }

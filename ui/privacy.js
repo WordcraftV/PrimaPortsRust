@@ -6,21 +6,23 @@
 })(typeof self !== 'undefined' ? self : this, function () {
   'use strict';
 
-  // Détails retirés : numéros de série, adresses matérielles, nom du réseau Wi‑Fi (souvent celui du foyer)
-  const SENSITIVE = new Set(['serial', 'mac', 'btAddress', 'ssid']);
+  // Détails retirés : numéros de série, adresses matérielles, nom du réseau Wi‑Fi (souvent celui du foyer) et de la
+  // connexion Windows (modifiable par l'utilisateur)
+  const SENSITIVE = new Set(['serial', 'mac', 'btAddress', 'ssid', 'iface']);
 
   /**
    * Copie anonymisée d'un instantané.
    * - nom du PC remplacé par « PC » ;
    * - identifiants Windows (qui contiennent souvent un numéro de série) remplacés par device-1, port-1… ;
    * - numéros de série, adresses MAC et Bluetooth, nom du réseau Wi‑Fi retirés, noms de volumes effacés ;
-   * - appareils Bluetooth : leur nom (souvent « iPhone de Prénom ») et celui de leur audio remplacés par bluetoothName(d) ;
+   * - appareils Bluetooth : leur nom (souvent « iPhone de Prénom ») et celui de leur audio remplacés par genericName(d) ;
+   * - téléphones branchés en USB : même chose (« Galaxy de Prénom »), y compris dans la liste de leurs fonctions ;
    * - noms des appareils vus derrière un hub (link.parts) retirés ;
    * - surnoms donnés aux appareils retirés ; données de diagnostic réduites à ce qui ne désigne pas un appareil précis.
    * @param {object} snap instantané du collecteur
-   * @param {(d: object) => string} [bluetoothName] nom de remplacement d'un appareil Bluetooth
+   * @param {(d: object) => string} [genericName] nom de remplacement d'un appareil Bluetooth ou d'un téléphone
    */
-  function anonymize(snap, bluetoothName = d => d.category || 'bluetooth') {
+  function anonymize(snap, genericName = d => d.category || 'bluetooth') {
     const s = JSON.parse(JSON.stringify(snap));
     const aliases = { port: new Map(), device: new Map() };
     const alias = (kind, id) => {
@@ -33,11 +35,15 @@
     if (s.computer) s.computer = { ...s.computer, name: 'PC' };
     // Noms des appareils branchés derrière un hub (link.parts) : un téléphone peut y porter le prénom de son propriétaire
     const link = l => { if (!l) return l; const { parts: _names, ...rest } = l; return rest; };
+    // Une prise porte aussi le nom de ce qui y est branché directement
+    const phones = new Set((s.devices || []).filter(d => d.category === 'phone').map(d => d.id));
+    for (const p of s.ports || []) if (p.link && phones.has(p.deviceId)) p.link.name = null;
     s.ports = (s.ports || []).map(p => ({ ...p, id: alias('port', p.id), deviceId: alias('device', p.deviceId), display: alias('device', p.display), link: link(p.link) }));
     s.devices = (s.devices || []).map(d => {
       const bt = (d.tags || []).includes('bluetooth') || /^bluetooth/.test(d.connection || '');
+      const personal = bt || d.category === 'phone';   // souvent au prénom de son propriétaire
       const info = (d.info || [])
-        .filter(([k]) => !SENSITIVE.has(k) && !(bt && k === 'audio'))
+        .filter(([k]) => !SENSITIVE.has(k) && !(personal && (k === 'audio' || k === 'functions')))
         .map(([k, v]) => k === 'volume' && v && typeof v === 'object' ? [k, { ...v, label: null }] : [k, v]);
       const { alias: _nickname, eject: _ejectId, ...rest } = d;   // surnom (« Disque de Jean ») et identifiant USB avec n° de série
       return {
@@ -45,7 +51,7 @@
         id: alias('device', d.id),
         portRef: alias('port', d.portRef),
         ...(d.dock ? { dock: alias('device', d.dock) } : {}),
-        name: bt && !d.nameKey ? bluetoothName(d) : d.name,
+        name: personal && !d.nameKey ? genericName(d) : d.name,
         info,
       };
     });

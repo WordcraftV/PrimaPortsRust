@@ -12,6 +12,11 @@ const { Core, POWERSHELL } = require('../app/core');
 const COLLECTOR = path.join(__dirname, '..', 'collector');
 const tmp = () => fs.mkdtempSync(path.join(os.tmpdir(), 'primaports-test-'));
 const wait = ms => new Promise(r => setTimeout(r, ms));
+// Attend qu'une condition devienne vraie (écriture sur disque…) : pas de délai fixe, trop court sur une machine chargée
+async function until(ok, what) {
+  for (let i = 0; i < 500; i++) { try { if (ok()) return; } catch { /* fichier pas encore là */ } await wait(10); }
+  assert.fail('jamais arrivé : ' + what);
+}
 
 // Faux processus PowerShell. `answer(proc, line)` décide de la réponse à chaque ligne reçue sur stdin.
 function fakePowerShell(answer = () => {}) {
@@ -201,7 +206,7 @@ test('réglages validés', () => {
 
 test('préférences : valeurs par défaut, validation, raccourci désactivé par défaut', () => {
   const core = makeCore({ spawn: fakePowerShell().spawn });
-  assert.deepEqual(core.prefs, { notify: true, notifyPlug: true, notifyAdvice: true, advice: true, shortcut: null, names: {}, muted: [], dismissed: [], outputs: {} });
+  assert.deepEqual(core.prefs, { notify: true, notifyPlug: true, notifyAdvice: true, advice: true, wifiDetails: false, shortcut: null, names: {}, muted: [], dismissed: [], outputs: {} });
   assert.equal(core.setPref('notifyPlug', false).notifyPlug, false);
   assert.equal(core.setPref('shortcut', 'CommandOrControl+Alt+P').shortcut, 'CommandOrControl+Alt+P');
   assert.throws(() => core.setPref('shortcut', 'Ctrl+Alt+Delete'), /invalid-pref/);
@@ -329,6 +334,84 @@ test("sorties vidéo apprises, choix de l'utilisateur et consommation des écran
   assert.ok(!('a1b2c3' in again.settings.outputs));
 });
 
+test('réglages retrouvés après une coupure de courant, journal effacé pour de bon', async () => {
+  const dataDir = tmp(), file = path.join(dataDir, 'settings.json'), log = path.join(dataDir, 'history.json');
+  const open = () => makeCore({ dataDir, spawn: fakePowerShell().spawn });
+  let core = open();
+  const saved = text => until(() => fs.readFileSync(file, 'utf8').includes(text), text);
+  core.setName('A', 'Disque photos'); await saved('Disque photos');
+  core.setName('B', 'Souris'); await saved('Souris');
+  // Fichier rempli de zéros : la version précédente est relue, et jamais remplacée par le fichier abîmé
+  fs.writeFileSync(file, Buffer.alloc(300));
+  core = open();
+  assert.equal(core.settings.names.A, 'Disque photos');
+  core.setMuted('C', true); await saved('"C"');
+  fs.writeFileSync(file, '');
+  assert.equal(open().settings.names.A, 'Disque photos');
+  // Effacer le journal efface aussi sa copie de secours, même quand une écriture est déjà en cours
+  let now = [mouse];
+  const ps = fakePowerShell((p, line) => { if (line === 'collect') p.reply(snap(now)); });
+  core = makeCore({ dataDir, spawn: ps.spawn });
+  core.start();
+  await core.refresh();
+  for (const [i, list] of [[mouse, disk], [mouse]].entries()) {
+    now = list;
+    core.refresh();
+    await until(() => JSON.parse(fs.readFileSync(log, 'utf8')).length === i + 1, `${i + 1} événement(s) enregistré(s)`);
+  }
+  assert.ok(fs.existsSync(log + '.bak'));
+  now = [mouse, disk];
+  await core.refresh();
+  core.clearHistory();
+  await until(() => !fs.existsSync(log + '.bak') && fs.readFileSync(log, 'utf8') === '[]', 'journal effacé');
+  core.stop();
+  assert.ok(!fs.existsSync(log + '.bak'));
+  assert.deepEqual(JSON.parse(fs.readFileSync(log, 'utf8')), []);
+});
+
+test('surnom et silence suivent un appareil sans numéro de série sur une autre prise', async () => {
+  const at = id => ({ ...mouse, id });
+  const A = 'USB\\VID_046D&PID_C52B\\6&1A2B3C&0&2', B = 'USB\\VID_046D&PID_C52B\\6&1A2B3C&0&3';
+  const X = 'USB\\VID_0781&PID_5581\\4C530001', Y = 'USB\\VID_0781&PID_5581\\4C530002';
+  let now = [at(A)];
+  const ps = fakePowerShell((p, line) => { if (line === 'collect') p.reply(snap(now)); });
+  const core = makeCore({ spawn: ps.spawn });
+  const sent = [];
+  core.on('snapshot', p => sent.push(p));
+  core.start();
+  await core.refresh();
+  core.setName(A, 'Ma souris'); core.setMuted(A, true); core.setName(X, 'Clé rouge');
+  now = [at(B)];
+  const s = await core.refresh();
+  assert.equal(s.devices[0].alias, 'Ma souris');
+  assert.deepEqual(sent.at(-1).prefs.muted, [B], "l'interface reçoit les préférences à jour");
+  assert.deepEqual(core.prefs.names, { [B]: 'Ma souris', [X]: 'Clé rouge' });
+  // Deux souris identiques : impossible de savoir laquelle ; un numéro de série désigne un appareil précis
+  now = [at(A), at(B), at(Y)];
+  const s2 = await core.refresh();
+  assert.deepEqual(s2.devices.map(d => d.alias), [undefined, 'Ma souris', undefined]);
+  assert.equal('prefs' in sent.at(-1), false);
+  core.stop();
+});
+
+test('détails du Wi‑Fi : lus fenêtre ouverte, demandés à Windows seulement si l’utilisateur le veut', async () => {
+  const ps = fakePowerShell((p, line) => { if (line === 'collect') p.reply(snap([mouse])); });
+  const core = makeCore({ spawn: ps.spawn });
+  assert.equal(core.prefs.wifiDetails, false);
+  core.setWindowOpen(false);
+  core.start();
+  await core.refresh();
+  core.setWindowOpen(true);
+  core.setPref('wifiDetails', true);
+  core.setWindowOpen(false);
+  await wait(30);
+  const lines = ps.workers()[0].lines.slice(3);
+  assert.deepEqual(lines.filter(l => l.startsWith('wifi')), ['wifi off', 'wifi allowed', 'wifi asked', 'wifi off']);
+  assert.equal(lines[0], 'wifi off', 'réglé avant la première collecte');
+  assert.throws(() => core.setPref('wifiDetails', 'oui'), { code: 'invalid-pref' });
+  core.stop();
+});
+
 // Test réel : le vrai collecteur, lancé par le vrai PowerShell (CI Windows)
 test('Windows : collecte réelle par worker.ps1', { skip: process.platform !== 'win32', timeout: 120000 }, async () => {
   const core = makeCore({ timeoutMs: 90000 });
@@ -338,6 +421,7 @@ test('Windows : collecte réelle par worker.ps1', { skip: process.platform !== '
     assert.ok(s.computer && s.computer.name, 'nom du PC');
     assert.ok(Array.isArray(s.devices) && Array.isArray(s.ports));
     assert.equal(typeof s.power.onAC, 'boolean');
+    assert.equal(typeof s.power.laptop, 'boolean', 'portable ou PC fixe');
     // Deuxième collecte sur le même worker (types C# déjà compilés)
     const s2 = await core.refresh();
     assert.ok(s2.generatedAt);

@@ -222,6 +222,18 @@ namespace PrimaPorts
         [StructLayout(LayoutKind.Sequential)]
         struct SYSTEM_POWER_STATUS { public byte ACLineStatus, BatteryFlag, BatteryLifePercent, SystemStatusFlag; public int BatteryLifeTime, BatteryFullLifeTime; }
         [DllImport("kernel32.dll")] static extern bool GetSystemPowerStatus(out SYSTEM_POWER_STATUS s);
+        [DllImport("powrprof.dll")] static extern int PowerDeterminePlatformRoleEx(uint version);
+        [DllImport("powrprof.dll")] [return: MarshalAs(UnmanagedType.U1)] static extern bool GetPwrCapabilities([Out] byte[] caps);
+        // PC portable ou tablette : type déclaré par le fabricant (2 : portable, 8 : tablette), ou écran rabattable
+        // (LidPresent, troisième octet de SYSTEM_POWER_CAPABILITIES)
+        public static bool IsLaptop()
+        {
+            int role = PowerDeterminePlatformRoleEx(2);
+            if (role == 2 || role == 8) return true;
+            byte[] caps = new byte[256];
+            return GetPwrCapabilities(caps) && caps[2] != 0;
+        }
+
         // [secteur, batterie présente]
         public static bool[] PowerLine()
         {
@@ -245,6 +257,36 @@ namespace PrimaPorts
         // WLAN_BSS_LIST : 8 octets d'en-tête puis des WLAN_BSS_ENTRY de 360 octets (BSSID à 40, fréquence à 92)
         const int BSS_HEADER = 8, BSS_SIZE = 360, BSS_BSSID = 40, BSS_FREQ = 92;
 
+        // Depuis Windows 11 24H2, lire le réseau Wi‑Fi en cours (nom, signal, point d'accès) passe par l'autorisation de
+        // localisation : le premier appel refusé fait apparaître une demande de Windows. PrimaPorts ne lit donc ces
+        // détails que si l'autorisation est déjà donnée (« allowed »), ou si l'utilisateur les a demandés dans la fiche du
+        // Wi‑Fi (« asked »), et seulement fenêtre ouverte (« off » sinon).
+        public static string WifiMode = "allowed";
+        /// <summary>Après Wifi() : null, « ask » (accord à demander) ou « denied » (refus de Windows)</summary>
+        public static string Access;
+        const int LOCATION_BUILD = 26100;
+        const string LOCATION = @"SOFTWARE\Microsoft\Windows\CurrentVersion\CapabilityAccessManager\ConsentStore\location";
+        // Après un refus, seule la collecte réessaie, pas le relevé de chaque seconde
+        static bool readable;
+        static readonly TimeSpan SignalEvery = TimeSpan.FromSeconds(10);
+        static readonly Dictionary<string, KeyValuePair<DateTime, int>> signals = new Dictionary<string, KeyValuePair<DateTime, int>>();
+
+        static string Reg(Microsoft.Win32.RegistryKey root, string path, string name)
+        {
+            try { using (var k = root.OpenSubKey(path)) return k == null ? null : k.GetValue(name) as string; }
+            catch { return null; }
+        }
+        static bool NeedsLocation()
+        {
+            int build;
+            return !int.TryParse(Reg(Microsoft.Win32.Registry.LocalMachine, @"SOFTWARE\Microsoft\Windows NT\CurrentVersion", "CurrentBuildNumber"), out build) || build >= LOCATION_BUILD;
+        }
+        static bool Allowed(Microsoft.Win32.RegistryKey root, string path) { return string.Equals(Reg(root, path, "Value"), "Allow", StringComparison.OrdinalIgnoreCase); }
+        static bool LocationAllowed()
+        {
+            return Allowed(Microsoft.Win32.Registry.LocalMachine, LOCATION) && Allowed(Microsoft.Win32.Registry.CurrentUser, LOCATION) && Allowed(Microsoft.Win32.Registry.CurrentUser, LOCATION + @"\NonPackaged");
+        }
+
         static IntPtr Open()
         {
             uint v; IntPtr h;
@@ -255,11 +297,21 @@ namespace PrimaPorts
         /// <summary>Connexion Wi‑Fi de l'interface {guid}, ou null. details : canal et fréquence (plus lent)</summary>
         public static WifiInfo Wifi(string guid, bool details)
         {
+            Access = null; readable = false;
+            if (WifiMode == "off") return null;
+            bool needs = NeedsLocation();
+            if (needs && WifiMode != "asked" && !LocationAllowed()) { Access = "ask"; return null; }
+            WifiInfo w = null;
             IntPtr h = Open();
-            if (h == IntPtr.Zero) return null;
-            try { return Query(h, new Guid(guid), details); }
-            catch { return null; }
-            finally { WlanCloseHandle(h, IntPtr.Zero); }
+            if (h != IntPtr.Zero)
+            {
+                try { w = Query(h, new Guid(guid), details); }
+                catch { }
+                finally { WlanCloseHandle(h, IntPtr.Zero); }
+            }
+            readable = w != null;
+            if (w == null && needs) Access = "denied";
+            return w;
         }
 
         static WifiInfo Query(IntPtr h, Guid g, bool details)
@@ -332,12 +384,19 @@ namespace PrimaPorts
                     IPInterfaceStatistics st;
                     try { st = ni.GetIPStatistics(); } catch { continue; }
                     string signal = "";
-                    if (ni.NetworkInterfaceType == NetworkInterfaceType.Wireless80211)
+                    if (ni.NetworkInterfaceType == NetworkInterfaceType.Wireless80211 && readable)
                     {
-                        if (!opened) { h = Open(); opened = true; }
-                        WifiInfo w = null;
-                        if (h != IntPtr.Zero) { try { w = Query(h, new Guid(ni.Id), false); } catch { } }
-                        if (w != null) signal = ",\"signal\":" + w.Signal.ToString(CultureInfo.InvariantCulture);
+                        // Signal relu toutes les 10 s : il varie lentement, et chaque lecture compte comme un accès à la localisation
+                        KeyValuePair<DateTime, int> last;
+                        if (!signals.TryGetValue(ni.Id, out last) || DateTime.UtcNow - last.Key >= SignalEvery || DateTime.UtcNow < last.Key)
+                        {
+                            if (!opened) { h = Open(); opened = true; }
+                            WifiInfo w = null;
+                            if (h != IntPtr.Zero) { try { w = Query(h, new Guid(ni.Id), false); } catch { } }
+                            last = new KeyValuePair<DateTime, int>(DateTime.UtcNow, w == null ? -1 : w.Signal);
+                            signals[ni.Id] = last;
+                        }
+                        if (last.Value >= 0) signal = ",\"signal\":" + last.Value.ToString(CultureInfo.InvariantCulture);
                     }
                     if (sb.Length > 1) sb.Append(',');
                     sb.Append("{\"id\":\"NET:").Append(ni.Id.ToUpperInvariant().Replace("\\", "").Replace("\"", ""))

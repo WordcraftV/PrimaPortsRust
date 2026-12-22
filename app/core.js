@@ -32,6 +32,7 @@ const PREFS = {
   notifyPlug: [true, v => typeof v === 'boolean'],      // … pour les branchements / débranchements
   notifyAdvice: [true, v => typeof v === 'boolean'],    // … pour les conseils (appareil ralenti, prise trop sollicitée)
   advice: [true, v => typeof v === 'boolean'],          // conseils affichés dans la fenêtre
+  wifiDetails: [false, v => typeof v === 'boolean'],    // nom et signal du Wi‑Fi (Windows 11 les lie à la localisation)
   shortcut: [null, v => v === null || SHORTCUTS.includes(v)],   // raccourci global : désactivé par défaut
 };
 const MAX_NAME = 60, MAX_ENTRIES = 500;
@@ -53,6 +54,20 @@ function cleanSettings(s) {
   s.measured = Object.fromEntries(Object.entries(obj(s.measured))
     .filter(([k, m]) => validId(k) && k.length <= 64 && m && validWatts(m.w)).map(([k, m]) => [k, { w: m.w, at: typeof m.at === 'string' ? m.at : '' }]).slice(0, MAX_ENTRIES));
   return s;
+}
+
+// Contenu d'un fichier de données, s'il est intact (une coupure de courant peut le laisser vide ou rempli de zéros)
+function parseFile(file) {
+  try { const v = JSON.parse(stripBom(fs.readFileSync(file, 'utf8'))); return v && typeof v === 'object' ? v : undefined; }
+  catch { return undefined; }
+}
+
+// Modèle d'un appareil sans numéro de série. Windows lui fabrique alors un identifiant qui dépend de la prise
+// (« USB\\VID_046D&PID_C52B\\6&1A2B3C&0&2 » : un « & » en deuxième position), qui change donc avec elle.
+function unserializedModel(id) {
+  const i = String(id).lastIndexOf('\\');
+  const model = String(id).slice(0, i).toUpperCase();
+  return i > 0 && id[i + 2] === '&' && /^(USB|USBSTOR|DISPLAY)\\/.test(model) ? model : null;
 }
 
 class Core extends EventEmitter {
@@ -93,18 +108,24 @@ class Core extends EventEmitter {
     this.timers = new Set();
     this.writes = new Map();    // fichier → dernière version pas encore écrite
     this.writing = new Set();
+    this.wipes = new Set();     // fichiers effacés par l'utilisateur : la copie de secours l'est aussi
+    this.windowOpen = true;     // fenêtre fermée, les détails du Wi‑Fi ne sont pas lus
+    this.wifiMode = 'allowed';  // dernier réglage envoyé au worker
     this.closed = false;
   }
 
   // ---------------------------------------------------------------- fichiers (écriture atomique)
   #read(file, fallback) {
-    for (const f of [file, file + '.tmp']) {
-      try { return JSON.parse(fs.readFileSync(f, 'utf8')); } catch { /* suivant */ }
+    for (const f of [file, file + '.tmp', file + '.bak']) {
+      const v = parseFile(f);
+      if (v !== undefined) return v;
     }
     return fallback;
   }
 
-  // Écrit dans un fichier temporaire puis le renomme : un arrêt brutal ne laisse jamais un JSON tronqué.
+  // Écrit dans un fichier temporaire, attend que le disque l'ait vraiment enregistré, puis le renomme : ni un arrêt
+  // brutal ni une coupure de courant ne laissent un JSON tronqué. La version précédente, si elle est intacte, est
+  // gardée (.bak) ; un arrêt entre les deux renommages laisse la copie temporaire, complète, qui est relue.
   // Les écritures d'un même fichier sont mises en file ; seule la dernière version compte.
   #write(file, data) {
     if (this.closed) return;
@@ -114,11 +135,13 @@ class Core extends EventEmitter {
     (async () => {
       let json;
       while (!this.closed && (json = this.writes.get(file)) !== undefined) {
+        const wipe = this.wipes.has(file);
         try {
-          await fs.promises.writeFile(file + '.tmp', json, 'utf8');
+          const f = await fs.promises.open(file + '.tmp', 'w');
+          try { await f.writeFile(json, 'utf8'); await f.sync().catch(() => {}); } finally { await f.close(); }
           // L'arrêt a déjà tout écrit : ne pas remettre une version plus ancienne
           if (this.closed) { await fs.promises.unlink(file + '.tmp').catch(() => {}); break; }
-          await fs.promises.rename(file + '.tmp', file);
+          this.#swap(file + '.tmp', file, wipe);
         } catch {
           // Renommage refusé (antivirus qui tient le fichier…) : écriture directe
           try { if (!this.closed) await fs.promises.writeFile(file, json, 'utf8'); } catch { /* disque indisponible */ }
@@ -129,12 +152,20 @@ class Core extends EventEmitter {
     })();
   }
 
+  // Met la nouvelle version en place (d'un seul tenant : l'arrêt ne peut pas passer au milieu)
+  #swap(tmp, file, wipe) {
+    const bak = file + '.bak';
+    if (!wipe && parseFile(file) !== undefined) { try { fs.renameSync(file, bak); } catch { /* sans copie de secours */ } }
+    fs.renameSync(tmp, file);
+    if (wipe) { fs.rmSync(bak, { force: true }); this.wipes.delete(file); }
+  }
+
   // À l'arrêt : la dernière version de chaque fichier est écrite tout de suite (même si une écriture était en cours)
   #flush() {
     this.closed = true;
     for (const [file, json] of this.writes) {
       const tmp = file + '.exit.tmp';
-      try { fs.writeFileSync(tmp, json, 'utf8'); fs.renameSync(tmp, file); }
+      try { fs.writeFileSync(tmp, json, { encoding: 'utf8', flush: true }); this.#swap(tmp, file, this.wipes.has(file)); }
       catch { try { fs.writeFileSync(file, json, 'utf8'); } catch { /* disque indisponible */ } }
     }
     this.writes.clear();
@@ -227,6 +258,8 @@ class Core extends EventEmitter {
     w.state = state;
     this.worker = w;
     w.stdin.write(sources.join('\n') + '\n');
+    this.wifiMode = 'allowed';   // réglage de départ du worker
+    this.#syncWifi();
     // Après une relance, on n'attend pas le prochain cycle pour rafraîchir l'affichage
     if (this.workerStarts++ > 0) this.refresh().catch(() => {});
     w.stdout.setEncoding('utf8');
@@ -266,6 +299,19 @@ class Core extends EventEmitter {
       // Après un changement d'alimentation, Windows met quelques secondes à mesurer la puissance
       if (d.includes('power')) this.#later(() => this.refresh().catch(() => {}), 8000);
     });
+  }
+
+  // Nom et signal du Wi‑Fi : jamais fenêtre fermée ; sinon si Windows l'a déjà autorisé, ou si l'utilisateur l'a demandé
+  #syncWifi() {
+    const mode = !this.windowOpen ? 'off' : this.settings.wifiDetails ? 'asked' : 'allowed';
+    if (mode === this.wifiMode || !this.worker?.stdin?.writable) return false;
+    this.wifiMode = mode;
+    this.worker.stdin.write('wifi ' + mode + '\n');
+    return true;
+  }
+  setWindowOpen(open) {
+    this.windowOpen = !!open;
+    if (this.#syncWifi() && open) this.refresh().catch(() => {});
   }
 
   #collect() { return this.#ask('collect'); }
@@ -310,6 +356,7 @@ class Core extends EventEmitter {
       // Écrans USB‑C reliés à leur prise (avec les sorties vidéo déjà connues), puissance par prise, conseils
       Ports.enrich(next, { outputs: this.settings.outputs, measured: this.settings.measured });
       this.#learn(next.learned || []);
+      const moved = this.#followMoved(next);
       this.#applyNames(next);
       next.power = this.#enrichPower(next.power || {});
       const events = this.snapshot ? Core.diff(this.snapshot, next) : [];
@@ -318,7 +365,7 @@ class Core extends EventEmitter {
         this.history = events.concat(this.history).slice(0, HISTORY_MAX);
         this.#saveHistory();
       }
-      this.emit('snapshot', { snapshot: next, events });
+      this.emit('snapshot', { snapshot: next, events, ...(moved ? { prefs: this.prefs } : {}) });
       return next;
     }).finally(() => {
       this.inflight = null;
@@ -396,6 +443,7 @@ class Core extends EventEmitter {
     if (!Object.hasOwn(PREFS, key) || !PREFS[key][1](value)) throw fail('invalid-pref');
     this.settings[key] = value;
     this.#saveSettings();
+    if (key === 'wifiDetails') { this.#syncWifi(); this.refresh().catch(() => {}); }
     return this.prefs;
   }
 
@@ -479,6 +527,35 @@ class Core extends EventEmitter {
   dismissAdvice(key) { return this.#toggle('dismissed', key, true); } // conseil masqué
   restoreAdvice() { this.settings.dismissed = []; this.#saveSettings(); return this.prefs; }
 
+  // Appareil sans numéro de série branché sur une autre prise : son surnom et son silence le suivent. Seulement sans
+  // ambiguïté : un seul appareil de ce modèle branché, encore inconnu à cette place, et un seul réglage pour ce modèle.
+  #followMoved(snap) {
+    const present = new Map();
+    for (const d of snap.devices) {
+      const m = unserializedModel(d.id);
+      if (m) present.set(m, [...(present.get(m) || []), d.id]);
+    }
+    const former = (keys, model, id) => {
+      const same = keys.filter(k => unserializedModel(k) === model);
+      return same.length === 1 && same[0] !== id ? same[0] : null;
+    };
+    let moved = false;
+    for (const [model, ids] of present) {
+      if (ids.length !== 1) continue;
+      const id = ids[0];
+      const named = former(Object.keys(this.settings.names), model, id);
+      if (named) {
+        const { [named]: name, ...names } = this.settings.names;
+        this.settings.names = { ...names, [id]: name };
+        moved = true;
+      }
+      const muted = former(this.settings.muted, model, id);
+      if (muted) { this.settings.muted = [...this.settings.muted.filter(x => x !== muted), id]; moved = true; }
+    }
+    if (moved) this.#saveSettings();
+    return moved;
+  }
+
   #applyNames(snap) {
     for (const d of snap.devices) {
       if (this.settings.names[d.id]) d.alias = this.settings.names[d.id]; else delete d.alias;
@@ -507,6 +584,7 @@ class Core extends EventEmitter {
 
   clearHistory() {
     this.history = [];
+    this.wipes.add(this.historyFile);
     this.#saveHistory();
     return [];
   }

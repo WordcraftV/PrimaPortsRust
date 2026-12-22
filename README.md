@@ -85,9 +85,11 @@ prise est utilisée, par quoi, à quelle vitesse et avec quelle puissance**.
 ## Vie privée
 
 PrimaPorts fonctionne **entièrement hors ligne** : aucune connexion Internet, aucune télémétrie, aucun compte.
+
+**Wi‑Fi** : Windows 11 (24H2 et suivants) réserve le nom du réseau et le signal aux applications autorisées à utiliser la localisation. PrimaPorts ne les demande que si vous cliquez sur « Afficher le nom et le signal » dans la fiche du Wi‑Fi, et ne lit jamais votre position.
 Le journal et les réglages restent sur votre PC, dans `%APPDATA%\PrimaPorts`.
 
-Avant de partager un export sur un forum, cochez **Exports anonymes** dans le menu **…** : le nom du PC, les numéros de série, les adresses MAC et Bluetooth, les noms des appareils Bluetooth (souvent « iPhone de Prénom »), ceux des volumes et les noms que vous avez donnés à vos appareils sont retirés.
+Avant de partager un export sur un forum, cochez **Exports anonymes** dans le menu **…** : le nom du PC, les numéros de série, les adresses MAC et Bluetooth, les noms des appareils Bluetooth (souvent « iPhone de Prénom »), ceux des téléphones, des volumes, du réseau Wi‑Fi et des connexions, et les noms que vous avez donnés à vos appareils sont retirés.
 
 ## Comment ça marche
 

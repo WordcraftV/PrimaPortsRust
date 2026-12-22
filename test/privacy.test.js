@@ -32,7 +32,7 @@ test("retire tout ce qui identifie le PC ou son propriétaire", () => {
   assert.equal(a.computer.model, 'T14', 'le modèle reste utile au diagnostic');
   assert.equal(a.devices[1].name, 'audio Bluetooth');
   assert.equal(a.devices[3].nameKey, 'charger');
-  assert.deepEqual(a.devices[2].info, [['iface', 'Ethernet 2']]);
+  assert.deepEqual(a.devices[2].info, [], 'nom de connexion (modifiable, donc personnel) et adresse MAC retirés');
 });
 
 test('garde les liens entre prises et appareils', () => {
@@ -83,6 +83,21 @@ test('noms vus derrière un hub retirés, fabricants gardés', () => {
   assert.equal(a.ports[0].link.parts, undefined);
   assert.deepEqual(a.ports[0].link.vids, ['05E3', '05AC']);
   assert.equal(anonymize({ ports: [{ id: 'P', type: 'usb-a' }], devices: [] }).ports[0].link, undefined);
+});
+
+test('téléphone branché en USB : son nom ne reste nulle part', () => {
+  const s = {
+    ports: [{ id: 'P', type: 'usb-c', deviceId: 'T', link: { vid: '04E8', name: 'Galaxy de Jean', parts: ['Galaxy de Jean'] } }, { id: 'Q', type: 'usb-a', deviceId: 'S', link: { name: 'Souris' } }],
+    devices: [
+      { id: 'T', category: 'phone', connection: 'usb', name: 'Galaxy de Jean', portRef: 'P', tags: [], info: [['functions', 'Galaxy de Jean, ADB'], ['driver', 'WUDFWpdMtp']] },
+      { id: 'S', category: 'mouse', connection: 'usb', name: 'Souris', portRef: 'Q', tags: [], info: [] },
+    ],
+  };
+  const a = anonymize(s);
+  assert.ok(!JSON.stringify(a).includes('Jean'));
+  assert.deepEqual(a.devices[0].info, [['driver', 'WUDFWpdMtp']]);
+  assert.equal(a.devices[1].name, 'Souris', 'les autres appareils gardent leur nom');
+  assert.equal(a.ports[1].link.name, 'Souris');
 });
 
 test('nom du réseau Wi‑Fi retiré des exports anonymes', () => {

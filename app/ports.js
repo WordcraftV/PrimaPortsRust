@@ -141,7 +141,8 @@ function linkDisplays(snapshot, docks = [], memory = {}) {
   // 5. PC portable : il n'a presque jamais de prise DisplayPort, l'image passe par une prise USB‑C (mode alternatif).
   //    Une seule prise USB‑C libre et pas de station : c'est elle. Sinon l'écran est « en USB‑C » sans prise précise
   left = left.filter(d => !d.portRef && !d.dock);
-  if (snapshot.power && snapshot.power.hasBattery) {
+  // (un PC fixe avec un onduleur USB a aussi une « batterie » : Windows dit si c'est un portable)
+  if (snapshot.power && snapshot.power.hasBattery && snapshot.power.laptop !== false) {
     const free = snapshot.ports.filter(p => p.type === 'usb-c' && !isDock(p) && !p.display && !ordinaryOccupant(snapshot, p));
     for (const d of left.filter(x => x.connection === 'dp')) {
       if (!anyDock && free.length === 1 && !free[0].display) attachDisplay(snapshot, d, free[0], 'usbc-dp-probable');

@@ -1,5 +1,18 @@
 # Journal des changements
 
+## 1.6.1 — Fiabilité et vie privée
+
+- **Wi‑Fi et localisation** : depuis Windows 11 24H2, le nom du réseau et le signal sont réservés aux applications autorisées à utiliser la localisation. PrimaPorts ne les lit plus sans y être autorisé : la fiche du Wi‑Fi l'explique et propose « Afficher le nom et le signal ». En cas de refus, elle indique où changer d'avis. Rien n'est lu fenêtre fermée, et le signal est relevé toutes les 10 secondes au lieu de chaque seconde.
+- **PC fixe avec un onduleur USB** : il n'est plus pris pour un PC portable, et son écran DisplayPort n'est plus affiché en USB‑C.
+- **Mesure de la consommation d'un écran** : si Windows cesse de donner la consommation à la dernière étape, la mesure s'arrête et le dit, au lieu de rester bloquée.
+- **Exports anonymes** : le nom d'un téléphone branché en USB (« Galaxy de Prénom ») et celui de la connexion réseau sont maintenant retirés.
+- **Réglages et journal** : une copie de la version précédente est gardée et relue si le fichier est abîmé (coupure de courant). Effacer le journal efface aussi cette copie.
+- **Surnoms et appareils silencieux** : un appareil sans numéro de série les garde quand il change de prise (sauf si deux appareils identiques sont branchés : impossible alors de savoir lequel).
+- **Clavier et lecteur d'écran** : l'analyse automatique ne fait plus perdre le bouton ou la liste en cours d'utilisation, et le débit n'est plus annoncé chaque seconde.
+- **Journal** : la date s'affiche pour les événements des jours précédents.
+- **« Branché sur »** : une prise qui n'existe plus est décrite clairement, au lieu d'afficher son identifiant Windows.
+- **Raccourci clavier** : si celui que vous choisissez est déjà pris, le précédent reste actif.
+
 ## 1.6.0 — Écrans USB‑C : la bonne prise, et leur consommation
 
 - **Écran USB‑C affiché en « DisplayPort » : corrigé.** Un écran portable (sans hub ni appareil USB) ne laisse aucune trace USB. Sur un PC portable, qui n'a presque jamais de prise DisplayPort, il est maintenant affiché en USB‑C : sur la seule prise USB‑C libre quand il n'y en a qu'une, sinon « par une des prises USB‑C ».

@@ -84,9 +84,11 @@ window: one glance tells you **which port is in use, by what, at what speed and 
 ## Privacy
 
 PrimaPorts runs **entirely offline**: no internet connection, no telemetry, no account.
+
+**Wi‑Fi**: Windows 11 (24H2 and later) only shares the network name and signal with apps allowed to use location. PrimaPorts only asks for them when you click "Show name and signal" in the Wi‑Fi details, and never reads your position.
 The activity log and settings stay on your PC, in `%APPDATA%\PrimaPorts`.
 
-Before sharing an export on a forum, tick **Anonymous exports** in the **…** menu: the PC name, serial numbers, MAC and Bluetooth addresses, Bluetooth device names (often "Firstname's iPhone"), volume names and the names you gave your devices are removed.
+Before sharing an export on a forum, tick **Anonymous exports** in the **…** menu: the PC name, serial numbers, MAC and Bluetooth addresses, Bluetooth device names (often "Firstname's iPhone"), phone, volume, Wi‑Fi network and connection names, and the names you gave your devices are removed.
 
 ## How it works
 

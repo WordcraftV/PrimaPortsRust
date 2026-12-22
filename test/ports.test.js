@@ -262,6 +262,14 @@ const has = (d, v) => d.info.some(([k, x]) => k === 'note' && x === v);
 const dev = (s, id) => s.devices.find(d => d.id === id);
 const mem = (...outs) => ({ outputs: Object.fromEntries(outs.map(([k, to, user]) => [k, { to, user }])) });
 
+test('PC fixe avec un onduleur USB (vu comme une batterie) : son écran reste en DisplayPort', () => {
+  const make = power => dev(enrich({ ports: [port('c1', 'usb-c')], devices: [display('D', 'AOC')], power: { usbW: 0, ...power } }), 'D');
+  const fixe = make({ hasBattery: true, laptop: false });
+  assert.deepEqual([fixe.portType, fixe.portRef ?? null], ['dp', null]);
+  assert.equal(make({ hasBattery: true, laptop: true }).portRef, 'c1');
+  assert.equal(make({ hasBattery: false, laptop: true }).portRef ?? null, null, 'PC fixe qui déclare à tort un écran rabattable');
+});
+
 test('écran portable sans trace USB sur un PC portable : prise USB‑C devinée, choisie ou « une prise DisplayPort »', () => {
   let s = laptop([port('a1', 'usb-a'), port('c1', 'usb-c')], [on(display('D', 'AOC'), 'o1')]);
   assert.deepEqual([dev(s, 'D').portRef, dev(s, 'D').portType], ['c1', 'usb-c']);

@@ -140,6 +140,8 @@ function createWindow() {
       notify(L.t('notif.stillRunning'), L.t('notif.stillRunningBody'));
     }
   });
+  win.on('show', () => core.setWindowOpen(true));
+  win.on('hide', () => core.setWindowOpen(false));
   win.on('blur', () => { lastBlur = Date.now(); });
 }
 
@@ -167,13 +169,16 @@ const toggleWindow = () => win.isVisible() && win.isFocused() ? win.hide() : sho
 // ------------------------------------------------------------------ raccourci global (désactivé par défaut)
 let shortcut = null;
 function applyShortcut(accel) {
-  if (shortcut) { globalShortcut.unregister(shortcut); shortcut = null; }
-  if (!accel) return true;
-  // Déjà pris par un autre programme : register renvoie false (ou lève une erreur)
-  let ok = false;
-  try { ok = globalShortcut.register(accel, toggleWindow); } catch { ok = false; }
-  if (ok) shortcut = accel;
-  return ok;
+  if (accel === shortcut) return true;
+  if (accel) {
+    // Déjà pris par un autre programme : register renvoie false (ou lève une erreur), et le précédent reste actif
+    let ok = false;
+    try { ok = globalShortcut.register(accel, toggleWindow); } catch { ok = false; }
+    if (!ok) return false;
+  }
+  if (shortcut) globalShortcut.unregister(shortcut);
+  shortcut = accel || null;
+  return true;
 }
 
 // ------------------------------------------------------------------ zone de notification
@@ -248,6 +253,7 @@ function initCore() {
 }
 
 function startCore() {
+  core.setWindowOpen(!START_HIDDEN);
   core.start();
 
   // Filet de sécurité : Bluetooth et réseau ne déclenchent pas toujours d'événement Windows
@@ -313,8 +319,9 @@ handle('set-charger', w => core.setChargerW(w));
 handle('clear-history', () => core.clearHistory());
 handle('set-pref', (key, value) => {
   if (key === 'shortcut') {
+    const old = core.settings.shortcut;
     const prefs = core.setPref(key, value);   // valide la valeur avant de toucher aux raccourcis
-    if (!applyShortcut(value)) { core.setPref('shortcut', null); throw new Error('shortcut-taken'); }
+    if (!applyShortcut(value)) { core.setPref('shortcut', old); throw new Error('shortcut-taken'); }
     return prefs;
   }
   return core.setPref(key, value);

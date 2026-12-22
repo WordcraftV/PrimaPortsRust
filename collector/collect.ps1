@@ -327,6 +327,7 @@ foreach ($n in Get-CimInstance -Namespace root/StandardCimv2 MSFT_NetAdapter -Fi
     $info = @(, @('iface', $n.Name)) + @(, @('mac', $mac))
     if ($kind -eq 'wifi') {
         $w = [PrimaPorts.Net]::Wifi($guid, $true)
+        $info += , @('wifiAccess', [PrimaPorts.Net]::Access)   # « ask » ou « denied » : nom et signal non lus
         if ($w) {
             $info += , @('ssid', $w.Ssid)
             $info += , @('signal', $w.Signal)
@@ -410,6 +411,7 @@ if ($onAC) {
 
 $powerInfo = [ordered]@{
     onAC = $onAC; hasBattery = $hasBattery
+    laptop = [PrimaPorts.Displays]::IsLaptop()   # un PC fixe avec un onduleur USB a aussi une « batterie »
     batteryPercent = $(if ($hasBattery) { [math]::Round($ps.BatteryLifePercent * 100) } else { $null })
     charging = [bool]$st.Charging
     chargeW = $chargeW                     # énergie qui entre dans la batterie
