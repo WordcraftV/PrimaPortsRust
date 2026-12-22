@@ -161,6 +161,8 @@ fn run(app: AppHandle, rx: Receiver<Req>) {
             recheck = None;
         }
         due = None;
+        #[cfg(windows)]
+        primaports_core::collect::system::want_wifi_details(window::get(&app).is_some());
         let snap = source.collect();
         last = Some(Instant::now());
         publish(&app, snap, &mut waiters);
@@ -175,12 +177,12 @@ fn publish(app: &AppHandle, snap: Snapshot, waiters: &mut Vec<Sender<Result<Snap
         }
         return;
     };
-    let (snapshot, events) = {
+    let (snapshot, events, prefs) = {
         let mut e = shared.engine.lock().unwrap();
         let events = e.apply(snap);
-        (e.snapshot.clone().unwrap_or_default(), events)
+        (e.snapshot.clone().unwrap_or_default(), events, e.prefs_moved.then(|| e.prefs()))
     };
-    emit(app, &snapshot, &events);
+    emit(app, &snapshot, &events, prefs);
     for w in waiters.drain(..) {
         let _ = w.send(Ok(snapshot.clone()));
     }
@@ -191,9 +193,10 @@ fn publish(app: &AppHandle, snap: Snapshot, waiters: &mut Vec<Sender<Result<Snap
     }
 }
 
-pub fn emit(app: &AppHandle, snapshot: &Snapshot, events: &[Value]) {
+/// `prefs` : seulement quand la collecte les a changées (surnom qui suit un appareil sur une autre prise)
+pub fn emit(app: &AppHandle, snapshot: &Snapshot, events: &[Value], prefs: Option<Value>) {
     if app.get_webview_window("main").is_some() {
-        let _ = app.emit("snapshot", json!({ "snapshot": snapshot, "events": events }));
+        let _ = app.emit("snapshot", json!({ "snapshot": snapshot, "events": events, "prefs": prefs }));
     }
 }
 

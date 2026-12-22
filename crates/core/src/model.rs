@@ -120,6 +120,9 @@ pub struct Power {
     #[serde(rename = "onAC")]
     pub on_ac: bool,
     pub has_battery: bool,
+    /// PC portable ou tablette, selon Windows (un PC fixe avec un onduleur USB a aussi une « batterie »)
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub laptop: Option<bool>,
     pub battery_percent: Option<i64>,
     pub charging: bool,
     /// Énergie qui entre dans la batterie

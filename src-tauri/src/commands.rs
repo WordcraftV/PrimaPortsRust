@@ -18,7 +18,7 @@ fn err(e: &str) -> String {
 fn republish(app: &AppHandle, s: &SharedState) {
     let snap = s.engine.lock().unwrap().snapshot.clone();
     if let Some(snap) = snap {
-        worker::emit(app, &snap, &[]);
+        worker::emit(app, &snap, &[], None);
     }
 }
 
@@ -131,17 +131,23 @@ pub fn set_lang(app: AppHandle, s: State<'_, SharedState>, pref: String) -> Res<
     Ok(json!({ "pref": pref, "lang": s.lang().code() }))
 }
 
-/// Raccourci global : remplace le précédent ; `false` s'il est déjà pris par un autre programme
-fn apply_shortcut(app: &AppHandle, accel: Option<&str>) -> bool {
+/// Raccourci global : remplace le précédent. `false` s'il est déjà pris par un autre programme : le précédent reste actif
+fn apply_shortcut(app: &AppHandle, old: Option<&str>, accel: Option<&str>) -> bool {
     let gs = app.global_shortcut();
-    let _ = gs.unregister_all();
-    let Some(accel) = accel else { return true };
-    gs.on_shortcut(accel, |app, _, event| {
-        if event.state == ShortcutState::Pressed {
-            window::toggle(app);
+    if let Some(a) = accel.filter(|a| !gs.is_registered(*a)) {
+        let ok = gs.on_shortcut(a, |app, _, event| {
+            if event.state == ShortcutState::Pressed {
+                window::toggle(app);
+            }
+        });
+        if ok.is_err() {
+            return false;
         }
-    })
-    .is_ok()
+    }
+    if let Some(o) = old.filter(|o| accel != Some(*o)) {
+        let _ = gs.unregister(o);
+    }
+    true
 }
 
 /// Raccourci choisi lors d'une session précédente ; s'il est pris entre-temps, il est désactivé
@@ -149,7 +155,7 @@ pub fn restore_shortcut(app: &AppHandle) {
     let s = app.state::<SharedState>();
     let accel = s.engine.lock().unwrap().settings.shortcut.clone();
     if let Some(a) = accel {
-        if !apply_shortcut(app, Some(&a)) {
+        if !apply_shortcut(app, None, Some(&a)) {
             let _ = s.engine.lock().unwrap().set_pref("shortcut", &Value::Null);
         }
     }
@@ -157,13 +163,18 @@ pub fn restore_shortcut(app: &AppHandle) {
 
 #[tauri::command]
 pub fn set_pref(app: AppHandle, s: State<'_, SharedState>, key: String, value: Value) -> Res<Value> {
+    let old = s.engine.lock().unwrap().settings.shortcut.clone();
     let prefs = s.engine.lock().unwrap().set_pref(&key, &value).map_err(err)?; // valide avant de toucher aux raccourcis
     if key == "shortcut" {
         let accel = value.as_str().filter(|a| SHORTCUTS.contains(a));
-        if !apply_shortcut(&app, accel) {
-            let _ = s.engine.lock().unwrap().set_pref("shortcut", &Value::Null);
+        if !apply_shortcut(&app, old.as_deref(), accel) {
+            let _ = s.engine.lock().unwrap().set_pref("shortcut", &json!(old));
             return Err(err("shortcut-taken"));
         }
+    }
+    if key == "wifiDetails" {
+        primaports_core::collect::system::allow_wifi_details(value == true);
+        s.worker.refresh();
     }
     Ok(prefs)
 }

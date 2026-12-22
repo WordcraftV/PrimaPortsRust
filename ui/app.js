@@ -71,6 +71,14 @@ const state = {
 };
 let L = I18N.create(I18N.resolve('auto', navigator.language));   // textes de la langue courante
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+// Heure d'un événement du journal ; la date s'ajoute dès qu'il n'est plus d'aujourd'hui
+function when(iso) {
+  const d = new Date(iso), now = new Date(), day = new Date(now.getFullYear(), now.getMonth(), now.getDate() - 1);
+  if (d.toDateString() === now.toDateString()) return time(iso);
+  if (d.toDateString() === day.toDateString()) return L.t('log.yesterday', { time: time(iso) });
+  const date = d.toLocaleDateString(L.locale, { day: 'numeric', month: 'short', ...(d.getFullYear() !== now.getFullYear() ? { year: 'numeric' } : {}) });
+  return L.t('log.date', { date, time: time(iso) });
+}
 const time = iso => new Date(iso).toLocaleTimeString(L.locale, { hour: '2-digit', minute: '2-digit' });
 const HISTORY_MAX = 500;   // même limite que le journal enregistré par le moteur
 const portOf = (d, ports = state.snap?.ports) => ports?.find(p => p.id === d.portRef) || (d.portType ? { type: d.portType } : null);
@@ -108,6 +116,24 @@ function applyLang() {
 }
 
 // ------------------------------------------------------------------ rendu
+// Rien n'est redessiné si rien n'a changé, et le focus du clavier reste sur le même bouton sinon : une analyse passe
+// toutes les 30 s, elle ne doit ni fermer une liste déroulante ni ramener le clavier en haut de la page.
+const drawn = new WeakMap();   // élément → dernier HTML posé
+function keepFocus(root) {
+  const a = document.activeElement;
+  if (!a || a === root || !root.contains(a)) return () => {};
+  const data = [...a.attributes].find(x => x.name.startsWith('data-'));
+  const sel = data ? `[${data.name}="${CSS.escape(data.value)}"]` : a.tagName.toLowerCase() + [...a.classList].map(c => '.' + CSS.escape(c)).join('');
+  const i = [...root.querySelectorAll(sel)].indexOf(a);
+  return el => el.querySelectorAll(sel)[i]?.focus({ preventScroll: true });
+}
+function setHtml(el, html) {
+  if (drawn.get(el) === html) return;
+  const restore = keepFocus(el);
+  el.innerHTML = html;
+  drawn.set(el, html);
+  restore(el);
+}
 function render() {
   const s = state.snap;
   if (!s) return;
@@ -121,6 +147,7 @@ function render() {
   if (state.renaming && document.querySelector('.rename-form')) state.devicesDirty = true;   // saisie en cours : on attend
   else renderDevices(s);
   renderPower(s.power || {});
+  renderHistory();   // « 14:05 » devient « hier, 14:05 » passé minuit
   syncNetPolling();
 }
 
@@ -141,11 +168,11 @@ function renderPorts(s) {
 function renderAdvice(s) {
   const list = activeAdvice(s), el = $('#advice');
   el.hidden = !list.length;
-  el.innerHTML = list.map(a => {
+  setHtml(el, list.map(a => {
     const { title, text } = adviceText(a, s);
     return `<li>${icon('warn', 'tip-icon')}<p><b>${esc(title)}</b> ${esc(text)}</p>
       <button class="icon-btn sm" type="button" data-dismiss="${esc(a.key)}" title="${esc(L.t('adv.dismiss'))}" aria-label="${esc(L.t('adv.dismiss'))}">${icon('close')}</button></li>`;
-  }).join('');
+  }).join(''));
 }
 
 // Prises : les connecteurs USB du PC occupés, plus les liaisons actives non USB (vidéo, jack, Ethernet, secteur, Bluetooth).
@@ -178,10 +205,10 @@ function renderSockets(s) {
   $('#portsSummary').textContent = s.ports.length ? L.t(used > 1 ? 'ports.usedMany' : 'ports.used', { n: used, total: s.ports.length }) : '';
 
   if (!tiles.length) {
-    $('#sockets').innerHTML = `<div class="empty"><b>${L.t('ports.none')}</b>${L.t('ports.noneHint')}</div>`;
+    setHtml($('#sockets'), `<div class="empty"><b>${L.t('ports.none')}</b>${L.t('ports.noneHint')}</div>`);
     return;
   }
-  $('#sockets').innerHTML = tiles.map(t => {
+  setHtml($('#sockets'), tiles.map(t => {
     const who = t.device ? L.deviceName(t.device) : t.who || L.t('ports.many', { n: t.many });
     return `<button class="socket on ${t.device && state.fresh.has(t.device.id) ? 'flash' : ''} ${t.warn ? 'warn' : ''}" type="button"
         data-goto="${t.device ? esc(t.device.id) : t.many ? 'bt' : ''}">
@@ -189,19 +216,44 @@ function renderSockets(s) {
       <span><b>${esc(t.label)}</b><small>${esc(t.sub)}</small></span>
       <span class="who">${esc(who)}</span>
     </button>`;
-  }).join('');
+  }).join(''));
 }
 
+const rowHtml = new Map();   // appareil → HTML de sa ligne : seules les lignes qui changent sont remplacées
+function rowElement(d) {
+  const t = document.createElement('template');
+  t.innerHTML = row(d).trim();
+  return t.content.firstElementChild;
+}
 function renderDevices(s) {
+  const box = $('#devices');
   const list = groupByHost(s.devices.filter(matches).sort((a, b) => ORDER.indexOf(a.category) - ORDER.indexOf(b.category) || L.deviceName(a).localeCompare(L.deviceName(b), L.locale)));
   $('#devTitle').textContent = L.t('dev.title', { n: s.devices.length });
   if (!list.length) {
-    $('#devices').innerHTML = state.q
+    rowHtml.clear();
+    box.innerHTML = state.q
       ? `<div class="empty"><b>${L.t('dev.noResult')}</b>${esc(L.t('dev.noResultHint', { q: state.q }))}</div>`
       : `<div class="empty"><b>${L.t('dev.empty')}</b>${L.t('dev.emptyHint')}</div>`;
     return;
   }
-  $('#devices').innerHTML = list.map(row).join('');
+  const wanted = new Set(list.map(d => d.id)), old = new Map();
+  for (const el of [...box.children]) {
+    const id = el.dataset.id;
+    if (id && wanted.has(id) && !old.has(id)) old.set(id, el);
+    else { el.remove(); rowHtml.delete(id); }
+  }
+  list.forEach((d, i) => {
+    const html = row(d);
+    let el = old.get(d.id);
+    if (!el || rowHtml.get(d.id) !== html) {
+      const next = rowElement(d);
+      if (el) { const restore = keepFocus(el); el.replaceWith(next); restore(next); }
+      el = next;
+      rowHtml.set(d.id, html);
+    }
+    if (box.children[i] !== el) box.insertBefore(el, box.children[i] || null);
+  });
+  paintNet();
 }
 
 // Les appareils branchés sur une station d'accueil (ou sur le hub d'un écran) se rangent juste sous elle
@@ -245,7 +297,7 @@ function row(d) {
     </button>
     <div class="details"><dl>
       ${rows.map(([k, v, mono, cls]) => `<div class="${cls || ''}"><dt>${esc(k)}</dt><dd${mono ? ' class="mono"' : ''}>${esc(v)}</dd></div>`).join('')}
-    </dl>${d.category === 'network' ? `<div class="traffic" data-spark="${esc(d.id)}">${trafficHtml(d.id)}</div>` : ''}${actions(d)}</div>
+    </dl>${d.category === 'network' ? `<div class="traffic" data-spark="${esc(d.id)}">${trafficHtml(null)}</div>` : ''}${actions(d)}</div>
   </div>`;
 }
 
@@ -290,8 +342,9 @@ function liveText(id) {
   const n = net.get(id);
   return n && n.down.length ? `↓ ${L.bitrate(n.down.at(-1))}  ↑ ${L.bitrate(n.up.at(-1))}` : '';
 }
+// Débit et graphique sont posés ensuite par paintNet : la ligne elle-même ne change pas d'une seconde à l'autre
 function liveChip(d) {
-  const text = liveText(d.id) || (d.speedMbps ? L.rate(d.speedMbps) : '');
+  const text = d.speedMbps ? L.rate(d.speedMbps) : '';
   return `<span class="chip soft live" data-live="${esc(d.id)}" title="${esc(L.t('net.live'))}">${esc(text)}</span>`;
 }
 // Graphique de la dernière minute : reçu en aplat, envoyé en trait ; légende avec la pointe et le signal Wi‑Fi
@@ -352,7 +405,8 @@ function actions(d) {
     <button class="act" type="button" data-rename>${icon('pencil')}${esc(L.t('act.rename'))}</button>
     ${d.connection === 'wifi' || d.connection === 'cellular' ? '' /* jamais notifiés */ : `<button class="act" type="button" data-mute aria-pressed="${muted}">${icon(muted ? 'bell' : 'bellOff')}${esc(L.t(muted ? 'act.unmute' : 'act.mute'))}</button>`}
     ${d.category === 'storage' && d.eject ? `<button class="act" type="button" data-eject ${ejecting ? 'disabled' : ''}>${icon('eject')}${esc(L.t(ejecting ? 'act.ejecting' : 'act.eject'))}</button>` : ''}
-    ${d.category === 'display' && infoOf(d, 'model') && state.snap.power?.hasBattery && typeof api.powerNow === 'function'
+    ${infoOf(d, 'wifiAccess') === 'ask' ? `<button class="act" type="button" data-wifi title="${esc(L.t('act.wifi.hint'))}">${icon('network')}${esc(L.t('act.wifi'))}</button>` : ''}
+    ${d.category === 'display' && infoOf(d, 'model') && state.snap.power?.hasBattery && state.snap.power.laptop !== false && typeof api.powerNow === 'function'
       ? `<button class="act" type="button" data-measure>${icon('battery')}${esc(L.t(infoOf(d, 'measured') ? 'act.remeasure' : 'act.measure'))}</button>` : ''}
   </div>${outputPicker(d)}`;
 }
@@ -373,7 +427,10 @@ function outputPicker(d) {
     } else opts.push(['port:' + p.id, L.t('out.port', { port: place(p) })]);
   }
   opts.push(['other', L.t('out.other')]);
-  if (chosen && !opts.some(([v]) => v === chosen)) opts.push([chosen, chosen]);   // prise absente aujourd'hui
+  if (chosen && !opts.some(([v]) => v === chosen)) {   // station débranchée, ou prise disparue (autre pilote, autre PC)
+    const p = s.ports.find(p => chosen === 'dock:' + p.id);
+    opts.push([chosen, p ? L.t('out.dockGone', { port: place(p) }) : L.t('out.absent')]);
+  }
   return `<div class="out-pick">
     <label>${esc(L.t('out.label'))}
       <select data-output="${esc(d.output)}">${opts.map(([v, l]) => `<option value="${esc(v)}"${v === chosen ? ' selected' : ''}>${esc(l)}</option>`).join('')}</select>
@@ -432,7 +489,7 @@ async function measureTick() {
       if (m.pcW > 0) m.samples.push(m.pcW);
       if (now - m.t0 >= MEASURE_S * 1000) {
         if (m.samples.length < 5) { if (++m.failed > 2) m.phase = 'fail'; else go('with'); break; }
-        m.withW = avg(m.samples); go('unplug');
+        m.withW = avg(m.samples); m.failed = 0; go('unplug');
       }
       break;
     case 'unplug': if (!present && onBattery) go('settle2'); break;
@@ -440,7 +497,9 @@ async function measureTick() {
     case 'without':
       if (present) { go('unplug'); break; }
       if (m.pcW > 0) m.samples.push(m.pcW);
-      if (now - m.t0 >= MEASURE_S * 1000 && m.samples.length >= 5) {
+      if (now - m.t0 >= MEASURE_S * 1000) {
+        // La batterie ne donne plus sa consommation : trois essais, puis on le dit
+        if (m.samples.length < 5) { if (++m.failed > 2) m.phase = 'fail'; else go('without'); break; }
         m.result = Math.max(0, Math.round((m.withW - avg(m.samples)) * 10) / 10);
         m.phase = 'done';
         clearInterval(m.timer);
@@ -460,7 +519,7 @@ function paintMeasure() {
   const text = m.phase === 'done' ? (m.result >= 0.5 ? t('me.done', { w: L.num(m.result) }) : t('me.none'))
     : m.phase === 'fail' ? t('me.fail') : t('me.' + m.phase.replace(/2$/, ''));
   const steps = ['battery', 'with', 'without'].map((k, i) => `<li class="${step > i ? 'ok' : step === i ? 'now' : ''}">${esc(t('me.step.' + k))}</li>`).join('');
-  measureDlg.innerHTML = `
+  setHtml(measureDlg, `
     <div class="sp-head"><h2 id="meTitle">${esc(t('me.title', { name: m.name }))}</h2>
       <button class="icon-btn" type="button" data-close-measure aria-label="${esc(t('me.close'))}" title="${esc(t('me.close'))}"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></svg></button></div>
     <div class="me-body">
@@ -468,9 +527,13 @@ function paintMeasure() {
       <ol class="me-steps">${steps}</ol>
       <p class="me-text ${m.phase === 'done' ? 'big' : ''}" role="status">${esc(text)}</p>
       ${m.phase === 'done' && m.result >= 0.5 ? `<p class="muted">${esc(t('me.note'))}</p>` : ''}
-      ${m.phase !== 'done' && m.phase !== 'fail' ? `<div class="me-bar"><i style="width:${pct}%"></i></div>${m.pcW ? `<p class="muted">${esc(t('me.pc', { w: L.num(m.pcW) }))}</p>` : ''}` : ''}
+      ${m.phase !== 'done' && m.phase !== 'fail' ? `<div class="me-bar"><i></i></div><p class="muted" data-pc hidden></p>` : ''}
     </div>
-    <div class="sp-foot"><span></span><button class="link accent" type="button" data-close-measure>${esc(t(m.phase === 'done' || m.phase === 'fail' ? 'me.close' : 'me.cancel'))}</button></div>`;
+    <div class="sp-foot"><span></span><button class="link accent" type="button" data-close-measure>${esc(t(m.phase === 'done' || m.phase === 'fail' ? 'me.close' : 'me.cancel'))}</button></div>`);
+  // Seules la barre et la consommation du moment bougent chaque seconde
+  const bar = measureDlg.querySelector('.me-bar i'), pc = measureDlg.querySelector('[data-pc]');
+  if (bar) bar.style.width = pct + '%';
+  if (pc) { pc.hidden = !m.pcW; pc.textContent = m.pcW ? t('me.pc', { w: L.num(m.pcW) }) : ''; }
 }
 measureDlg?.addEventListener('click', e => { if (e.target === measureDlg || e.target.closest('[data-close-measure]')) stopMeasure(); });
 measureDlg?.addEventListener('close', () => { if (measure) stopMeasure(); });
@@ -523,18 +586,19 @@ function renderPower(p) {
     runtime && [t('power.runtime'), runtime],
   ].filter(Boolean);
 
-  $('#power').innerHTML = `
+  setHtml($('#power'), `
     ${head}${bar}${hint}
     <dl class="kv">${rows.map(([k, v]) => `<div><dt>${k}</dt><dd>${v}</dd></div>`).join('')}</dl>
     ${p.hasBattery ? `<div class="battery">
       <div class="battery-top"><span>${t('power.battery')}</span><b>${pct} %</b></div>
       <div class="meter ${pct < 20 ? 'low' : ''} ${p.charging ? 'charging' : ''}"><i style="width:${pct}%"></i></div>
       <dl class="kv">${batRows.map(([k, v]) => `<div><dt>${k}</dt><dd>${esc(v)}</dd></div>`).join('')}</dl>
-    </div>` : ''}`;
+    </div>` : ''}`);
 }
 
 function editCharger() {
   state.editingCharger = true;
+  drawn.delete($('#power'));   // le formulaire remplace une ligne : tout sera redessiné ensuite
   const cell = document.querySelector('[data-edit-charger]').closest('dd');
   cell.innerHTML = `<form class="inline-form" id="chargerForm">
     <input type="number" min="5" max="300" step="1" value="${state.snap.power.chargerW ?? ''}" placeholder="45" aria-label="${esc(L.t('power.chargerInput'))}" required> W
@@ -549,14 +613,14 @@ async function saveCharger(value) {
 
 function renderHistory() {
   const el = $('#history');
-  if (!state.history.length) { el.innerHTML = `<li class="none">${L.t('log.empty')}</li>`; return; }
-  el.innerHTML = state.history.slice(0, 40).map(e => {
+  if (!state.history.length) { setHtml(el, `<li class="none">${L.t('log.empty')}</li>`); return; }
+  setHtml(el, state.history.slice(0, 40).map(e => {
     // Les anciens événements (version 1.0) ont une prise déjà sous forme de texte
     const port = typeof e.port === 'string' ? e.port : L.portLabel(e.port) || L.connLabel(e.connection);
     return `<li class="${e.type}"><i class="dot"></i>
       <span><b>${esc(nameOf(e))}</b><span>${esc(L.t('ev.' + e.type))}${port ? ' · ' + esc(port) : ''}</span></span>
-      <time datetime="${esc(e.time)}">${esc(time(e.time))}</time></li>`;
-  }).join('');
+      <time datetime="${esc(e.time)}" title="${esc(new Date(e.time).toLocaleString(L.locale))}">${esc(when(e.time))}</time></li>`;
+  }).join(''));
 }
 
 // ------------------------------------------------------------------ notifications internes
@@ -605,7 +669,8 @@ function beat() {
   el.classList.add('beat');
 }
 
-api.onSnapshot(({ snapshot, events }) => {
+api.onSnapshot(({ snapshot, events, prefs }) => {
+  if (prefs) state.prefs = prefs;   // surnom passé avec l'appareil sur une autre prise
   beat();
   state.snap = snapshot;
   if (events.length) {
@@ -632,7 +697,7 @@ document.addEventListener('visibilitychange', () => { if (!document.hidden && st
 const sorted = s => s.devices.slice().sort((a, b) => ORDER.indexOf(a.category) - ORDER.indexOf(b.category) || L.deviceName(a).localeCompare(L.deviceName(b), L.locale));
 // Exports anonymes (réglage mémorisé) : nom du PC, numéros de série, adresses et noms Bluetooth retirés
 let anonymous = false; try { anonymous = localStorage.getItem('primaports.anonymize') === '1'; } catch {}
-const exportSnapshot = () => anonymous ? Privacy.anonymize(state.snap, d => `${L.category(d.category)} Bluetooth`) : state.snap;
+const exportSnapshot = () => anonymous ? Privacy.anonymize(state.snap, d => /^bluetooth/.test(d.connection || '') ? `${L.category(d.category)} Bluetooth` : L.category(d.category)) : state.snap;
 function syncAnonymize() { document.querySelector('[data-anonymize]').setAttribute('aria-checked', String(anonymous)); }
 async function download(name, text) {
   const ext = name.split('.').pop();
@@ -679,8 +744,15 @@ function closeMenu() { $('#moreMenu').hidden = true; $('#moreBtn').setAttribute(
 function openDevice(id) {
   const el = document.getElementById('dev-' + id);
   if (!el) return;
-  state.open.add(id); el.setAttribute('aria-expanded', 'true');
+  setOpen(id, true);
   el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+}
+function setOpen(id, open) {
+  if (open) state.open.add(id); else state.open.delete(id);
+  document.getElementById('dev-' + id)?.setAttribute('aria-expanded', String(open));
+  const d = state.snap?.devices.find(x => x.id === id);
+  if (d && rowHtml.has(id)) rowHtml.set(id, row(d));
+  paintNet();
 }
 function syncLoginItem() {
   for (const el of document.querySelectorAll('[data-login-item]')) el.setAttribute('aria-checked', String(!!state.openAtLogin));
@@ -689,7 +761,7 @@ function syncLoginItem() {
 // Redessine une seule fiche d'appareil (garde les autres ouvertes / fermées telles quelles)
 function rerow(id) {
   const el = document.getElementById('dev-' + id), d = state.snap?.devices.find(x => x.id === id);
-  if (el && d) el.outerHTML = row(d);
+  if (el && d) { rowHtml.set(id, row(d)); el.replaceWith(rowElement(d)); paintNet(); }
   return document.getElementById('dev-' + id);
 }
 function startRename(id) {
@@ -746,6 +818,11 @@ document.addEventListener('click', e => {
     else if (e.target.closest('[data-mute]')) api.setMuted(id, !isMuted(id)).then(p => { state.prefs = p; rerow(id); document.querySelector(`#dev-${CSS.escape(id)} [data-mute]`)?.focus(); });
     else if (e.target.closest('[data-eject]')) eject(id);
     else if (e.target.closest('[data-measure]')) startMeasure(id);
+    // Lecture demandée par l'utilisateur : c'est maintenant que Windows peut demander son accord
+    else if (e.target.closest('[data-wifi]')) api.setPref('wifiDetails', true).then(p => {
+      state.prefs = p;
+      for (const s of [6, 15]) setTimeout(() => api.refresh().catch(() => {}), s * 1000);   // le temps de répondre à Windows
+    }).catch(e => toast(L.t('dev.error'), L.error(e)));
     return;
   }
   const dismiss = e.target.closest('[data-dismiss]');
@@ -756,9 +833,8 @@ document.addEventListener('click', e => {
   if (e.target.closest('[data-settings]')) { openPanel('general'); return; }
   const dm = e.target.closest('.dev-main');
   if (dm) {
-    const r = dm.parentElement, id = r.dataset.id;
-    state.open.has(id) ? state.open.delete(id) : state.open.add(id);
-    r.setAttribute('aria-expanded', state.open.has(id));
+    const id = dm.parentElement.dataset.id;
+    setOpen(id, !state.open.has(id));
     return;
   }
   if (e.target.closest('[data-edit-charger]')) { editCharger(); return; }
@@ -1061,8 +1137,7 @@ function updatePrefs(promise) {
   return promise.then(p => { state.prefs = p; renderPanel(); render(); });
 }
 function setShortcut(accel) {
-  updatePrefs(api.setPref('shortcut', accel)).catch(e => {
-    state.prefs.shortcut = null;
+  updatePrefs(api.setPref('shortcut', accel)).catch(e => {   // le raccourci précédent reste actif
     renderPanel();
     const err = $('#shortcutError');
     err.textContent = L.error(e); err.hidden = false;
@@ -1174,7 +1249,7 @@ function renderMap(s) {
   const empty = !placed.size;
   const el = $('#pcmap');
   el.className = 'pcmap' + (mapEdit ? ' editing' : '');
-  el.innerHTML = `
+  setHtml(el, `
     <div class="pc">
       ${html.back}${html.left}
       <div class="pc-body">${empty && !mapEdit
@@ -1183,7 +1258,7 @@ function renderMap(s) {
       ${html.right}${html.front}
     </div>
     ${mapEdit || (!empty && unplaced.length) ? `<div class="side tray" data-side="tray"><span class="side-label">${esc(L.t('map.unplaced'))}</span>${unplaced.map(chip).join('')}</div>` : ''}
-    ${mapEdit ? `<p class="map-hint">${esc(L.t('map.hint'))}</p>` : ''}`;
+    ${mapEdit ? `<p class="map-hint">${esc(L.t('map.hint'))}</p>` : ''}`);
 }
 
 function moveSlot(key, side, before) {

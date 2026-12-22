@@ -54,6 +54,7 @@ fn main() {
         .plugin(tauri_plugin_dialog::init())
         .setup(move |app| {
             let engine = Engine::open(&dir);
+            primaports_core::collect::system::allow_wifi_details(engine.settings.wifi_details);
             let shared = Arc::new(Shared {
                 engine: Mutex::new(engine),
                 text: Mutex::new(Text::new(Lang::En)),

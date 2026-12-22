@@ -227,7 +227,7 @@ pub fn link_displays(s: &mut Snapshot, docks: &[String], mem: &Memory) -> Vec<(S
     // 5. PC portable : il n'a presque jamais de prise DisplayPort, l'image passe par une prise USB‑C (mode alternatif).
     //    Une seule prise USB‑C libre et pas de station : c'est elle. Sinon l'écran est « en USB‑C » sans prise précise
     let left: Vec<usize> = left.into_iter().filter(|&di| s.devices[di].port_ref.is_none() && s.devices[di].dock.is_none()).collect();
-    if s.power.has_battery {
+    if s.power.has_battery && s.power.laptop.unwrap_or(true) {
         let free: Vec<usize> = (0..s.ports.len()).filter(|&pi| s.ports[pi].kind == "usb-c" && !docks.contains(&s.ports[pi].id) && s.ports[pi].display.is_none() && !ordinary_occupant(s, pi)).collect();
         for &di in &left {
             if s.devices[di].connection != "dp" {
@@ -520,6 +520,26 @@ pub fn enrich_with(s: &mut Snapshot, mem: &Memory) -> Vec<(String, String)> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Un onduleur USB donne une « batterie » à un PC fixe : ce n'est pas un portable pour autant
+    #[test]
+    fn pc_fixe_avec_onduleur_garde_son_displayport() {
+        let make = |laptop: Option<bool>| {
+            let mut s = Snapshot { ports: vec![port("c1", "usb-c", None, None)], devices: vec![display("D", "AOC", "dp")], ..Default::default() };
+            s.power.has_battery = true;
+            s.power.laptop = laptop;
+            enrich(&mut s);
+            s.devices.remove(0)
+        };
+        let fixe = make(Some(false));
+        assert_eq!((fixe.port_type.as_deref(), fixe.port_ref), (Some("dp"), None));
+        assert_eq!(make(Some(true)).port_ref.as_deref(), Some("c1"));
+        let mut s = Snapshot { ports: vec![port("c1", "usb-c", None, None)], devices: vec![display("D", "AOC", "dp")], ..Default::default() };
+        s.power.laptop = Some(true);
+        enrich(&mut s);
+        assert_eq!(s.devices[0].port_ref, None, "PC fixe qui déclare à tort un écran rabattable : pas de batterie, pas un portable");
+        assert_eq!(make(None).port_ref.as_deref(), Some("c1"), "ancien instantané : la batterie sert d'indice");
+    }
     use crate::model::{Link, Port};
     use serde_json::json;
 

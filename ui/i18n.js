@@ -40,7 +40,7 @@
       'style.density.comfortable': 'Confortable', 'style.density.compact': 'Compacte', 'style.font': 'Police',
       'style.font.system': 'Système', 'style.font.technical': 'Technique', 'style.font.mono': 'Machine',
       'style.reset': 'Revenir au style d’origine', 'style.done': 'Terminé',
-      'menu.anonymize': 'Exports anonymes', 'menu.anonymizeHint': 'Retire le nom du PC, les numéros de série, les adresses MAC et Bluetooth, les noms des appareils Bluetooth et des volumes',
+      'menu.anonymize': 'Exports anonymes', 'menu.anonymizeHint': 'Retire le nom du PC, les numéros de série, les adresses MAC et Bluetooth, les noms des téléphones, des appareils Bluetooth et des volumes',
       'menu.switchLang': 'Switch to English',
       'ports.title': 'Prises du PC', 'ports.used': '{n} prise USB utilisée sur {total}', 'ports.usedMany': '{n} prises USB utilisées sur {total}',
       'ports.none': 'Aucune prise utilisée', 'ports.noneHint': 'Branchez un appareil : sa prise apparaîtra ici.',
@@ -77,7 +77,7 @@
       'power.usbRow': 'Appareils USB (max déclaré)', 'power.battery': 'Batterie', 'power.energy': 'Énergie stockée',
       'power.voltage': 'Tension', 'power.runtime': 'Autonomie estimée', 'power.chargerInput': 'Puissance du chargeur en watts',
       'power.save': 'OK', 'power.cancel': 'Annuler', 'power.range': 'Puissance attendue entre 5 et 300 W.',
-      'log.title': 'Activité', 'log.clear': 'Effacer', 'log.empty': 'Branchez ou débranchez un appareil : il apparaîtra ici.',
+      'log.title': 'Activité', 'log.clear': 'Effacer', 'log.empty': 'Branchez ou débranchez un appareil : il apparaîtra ici.', 'log.yesterday': 'hier, {time}', 'log.date': '{date}, {time}',
       'ev.added': 'Branché', 'ev.removed': 'Débranché', 'ev.exported': 'Exporté', 'ev.copied': 'Rapport copié', 'ev.clipboard': 'Presse-papiers',
       'cat.storage': 'Stockage', 'cat.display': 'Écran', 'cat.keyboard': 'Clavier', 'cat.mouse': 'Souris', 'cat.gamepad': 'Manette', 'cat.audio': 'Audio',
       'cat.camera': 'Caméra', 'cat.phone': 'Téléphone', 'cat.network': 'Réseau', 'cat.printer': 'Imprimante', 'cat.power': 'Alimentation',
@@ -96,6 +96,7 @@
       'info.measured': 'Consommation mesurée', 'info.measuredValue': 'environ {w} W, tirés du PC (mesurée le {date})',
       'out.label': 'Branché sur', 'out.auto': 'Automatique (PrimaPorts devine)', 'out.port': 'Directement sur la prise {port}',
       'out.dock': 'La station d’accueil « {name} » ({port})', 'out.portDock': 'Directement sur la prise {port} : la « station » est le hub de l’écran',
+      'out.absent': 'Une prise que Windows ne voit plus', 'out.dockGone': 'La station d’accueil de la prise {port} (débranchée)',
       'out.other': 'Une prise DisplayPort ou HDMI du PC', 'out.help': 'Windows ne dit pas par quelle prise passe l’image : indiquez-la une fois, PrimaPorts la reconnaîtra ensuite pour tout écran branché au même endroit.',
       'act.measure': 'Mesurer sa consommation', 'act.remeasure': 'Mesurer à nouveau',
       'me.title': 'Consommation de {name}', 'me.intro': 'Windows ne donne pas la puissance qu’un écran tire du PC. PrimaPorts la mesure sur batterie : consommation du PC avec l’écran, puis sans. Comptez une minute et demie.',
@@ -123,6 +124,9 @@
       'info.note': 'Remarque', 'info.note.usbc-dp': 'Via la prise USB‑C (DisplayPort alternatif) ou un port DisplayPort',
       'info.btAddress': 'Adresse', 'info.audio': 'Audio', 'info.role': 'Rôle', 'info.role.in': 'Entrée (micro)', 'info.role.out': 'Sortie',
       'info.iface': 'Interface', 'info.mac': 'Adresse MAC', 'info.rate': 'Vitesse de la liaison',
+      'info.wifi.ask': 'Nom et signal masqués : Windows les réserve aux applications autorisées à utiliser la localisation',
+      'info.wifi.denied': 'Nom et signal refusés par Windows. Pour les afficher : Paramètres → Confidentialité et sécurité → Localisation, puis autorisez les applications de bureau',
+      'act.wifi': 'Afficher le nom et le signal', 'act.wifi.hint': 'Windows peut vous demander d’autoriser la localisation. PrimaPorts ne lit que le réseau Wi‑Fi en cours, jamais votre position.',
       'info.ssid': 'Réseau Wi‑Fi', 'info.signal': 'Signal', 'info.signal.4': 'excellent', 'info.signal.3': 'bon', 'info.signal.2': 'moyen', 'info.signal.1': 'faible',
       'info.wifiGen': 'Norme', 'info.band': 'Bande', 'info.channel': 'Canal', 'info.txRate': 'Vitesse de la liaison (envoi)',
       'net.live': 'Débit en direct', 'net.down': 'Reçu', 'net.up': 'Envoyé', 'net.peak': 'Pointe sur une minute', 'net.wait': 'Mesure du débit…',
@@ -209,7 +213,7 @@
       'style.density.comfortable': 'Comfortable', 'style.density.compact': 'Compact', 'style.font': 'Font',
       'style.font.system': 'System', 'style.font.technical': 'Technical', 'style.font.mono': 'Typewriter',
       'style.reset': 'Back to the original style', 'style.done': 'Done',
-      'menu.anonymize': 'Anonymous exports', 'menu.anonymizeHint': 'Removes the PC name, serial numbers, MAC and Bluetooth addresses, and Bluetooth device and volume names',
+      'menu.anonymize': 'Anonymous exports', 'menu.anonymizeHint': 'Removes the PC name, serial numbers, MAC and Bluetooth addresses, and the names of phones, Bluetooth devices and volumes',
       'menu.switchLang': 'Passer en français',
       'ports.title': 'PC ports', 'ports.used': '{n} of {total} USB ports in use', 'ports.usedMany': '{n} of {total} USB ports in use',
       'ports.none': 'No port in use', 'ports.noneHint': 'Plug in a device: its port will show up here.',
@@ -246,7 +250,7 @@
       'power.usbRow': 'USB devices (declared max)', 'power.battery': 'Battery', 'power.energy': 'Stored energy',
       'power.voltage': 'Voltage', 'power.runtime': 'Estimated runtime', 'power.chargerInput': 'Charger wattage',
       'power.save': 'OK', 'power.cancel': 'Cancel', 'power.range': 'Expected between 5 and 300 W.',
-      'log.title': 'Activity', 'log.clear': 'Clear', 'log.empty': 'Plug or unplug a device: it will show up here.',
+      'log.title': 'Activity', 'log.clear': 'Clear', 'log.empty': 'Plug or unplug a device: it will show up here.', 'log.yesterday': 'yesterday, {time}', 'log.date': '{date}, {time}',
       'ev.added': 'Plugged in', 'ev.removed': 'Unplugged', 'ev.exported': 'Exported', 'ev.copied': 'Report copied', 'ev.clipboard': 'Clipboard',
       'cat.storage': 'Storage', 'cat.display': 'Display', 'cat.keyboard': 'Keyboard', 'cat.mouse': 'Mouse', 'cat.gamepad': 'Controller', 'cat.audio': 'Audio',
       'cat.camera': 'Camera', 'cat.phone': 'Phone', 'cat.network': 'Network', 'cat.printer': 'Printer', 'cat.power': 'Power',
@@ -265,6 +269,7 @@
       'info.measured': 'Measured consumption', 'info.measuredValue': 'about {w} W, drawn from the PC (measured on {date})',
       'out.label': 'Plugged into', 'out.auto': 'Automatic (PrimaPorts guesses)', 'out.port': 'Straight into the {port} port',
       'out.dock': 'The “{name}” dock ({port})', 'out.portDock': 'Straight into the {port} port: the “dock” is the display’s hub',
+      'out.absent': 'A port Windows no longer sees', 'out.dockGone': 'The dock on the {port} port (unplugged)',
       'out.other': 'A DisplayPort or HDMI port of the PC', 'out.help': 'Windows does not say which port carries the picture: set it once and PrimaPorts will recognize it for any display plugged into the same place.',
       'act.measure': 'Measure its consumption', 'act.remeasure': 'Measure again',
       'me.title': '{name}: consumption', 'me.intro': 'Windows does not report the power a display draws from the PC. PrimaPorts measures it on battery: the PC’s consumption with the display, then without. It takes about a minute and a half.',
@@ -292,6 +297,9 @@
       'info.note': 'Note', 'info.note.usbc-dp': 'Through the USB‑C port (DisplayPort Alt Mode) or a DisplayPort port',
       'info.btAddress': 'Address', 'info.audio': 'Audio', 'info.role': 'Role', 'info.role.in': 'Input (microphone)', 'info.role.out': 'Output',
       'info.iface': 'Interface', 'info.mac': 'MAC address', 'info.rate': 'Link speed',
+      'info.wifi.ask': 'Name and signal hidden: Windows only shares them with apps allowed to use location',
+      'info.wifi.denied': 'Name and signal refused by Windows. To show them: Settings → Privacy & security → Location, then let desktop apps access it',
+      'act.wifi': 'Show name and signal', 'act.wifi.hint': 'Windows may ask you to allow location. PrimaPorts only reads the current Wi‑Fi network, never your position.',
       'info.ssid': 'Wi‑Fi network', 'info.signal': 'Signal', 'info.signal.4': 'excellent', 'info.signal.3': 'good', 'info.signal.2': 'fair', 'info.signal.1': 'weak',
       'info.wifiGen': 'Standard', 'info.band': 'Band', 'info.channel': 'Channel', 'info.txRate': 'Link speed (upload)',
       'net.live': 'Live throughput', 'net.down': 'Received', 'net.up': 'Sent', 'net.peak': 'Peak over one minute', 'net.wait': 'Measuring throughput…',
@@ -459,6 +467,7 @@
           case 'charge': rows.push([t('info.charge'), v === 'full' ? t('info.charge.full') : `${num(v)} W`]); break;
           case 'audio': audio.push(v); break;
           case 'via': if (!host) rows.push([t('info.via'), String(v)]); break;   // la station suffit
+          case 'wifiAccess': rows.push([t('info.ssid'), t('info.wifi.' + v)]); break;
           case 'signal': rows.push([t('info.signal'), signal(v)]); break;
           // Wi‑Fi 6 sur la bande des 6 GHz : « Wi‑Fi 6E »
           case 'wifiGen': rows.push([t('info.wifiGen'), `Wi‑Fi ${v}${v === 6 && (d.info || []).some(([k, b]) => k === 'band' && b === '6') ? 'E' : ''}` + (WIFI_IEEE[v] ? ` (802.11${WIFI_IEEE[v]})` : '')]); break;

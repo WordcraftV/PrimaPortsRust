@@ -16,7 +16,7 @@ const MAX_NAME: usize = 60;
 const MAX_ENTRIES: usize = 500;
 /// Raccourcis globaux proposés (format des accélérateurs Electron / Tauri)
 pub const SHORTCUTS: [&str; 3] = ["CommandOrControl+Alt+P", "CommandOrControl+Shift+P", "Alt+Shift+P"];
-const BOOL_PREFS: [&str; 4] = ["notify", "notifyPlug", "notifyAdvice", "advice"];
+const BOOL_PREFS: [&str; 5] = ["notify", "notifyPlug", "notifyAdvice", "advice", "wifiDetails"];
 
 fn valid_id(id: &str) -> bool {
     !id.is_empty() && id.chars().count() <= 512
@@ -38,6 +38,8 @@ pub struct Settings {
     pub notify_plug: bool,
     pub notify_advice: bool,
     pub advice: bool,
+    /// Nom et signal du Wi‑Fi demandés par l'utilisateur (Windows 11 les lie à la localisation)
+    pub wifi_details: bool,
     pub shortcut: Option<String>,
     pub names: BTreeMap<String, String>,
     pub muted: Vec<String>,
@@ -128,6 +130,7 @@ impl Settings {
             notify_plug: flag(&mut m, "notifyPlug"),
             notify_advice: flag(&mut m, "notifyAdvice"),
             advice: flag(&mut m, "advice"),
+            wifi_details: m.remove("wifiDetails").and_then(|v| v.as_bool()).unwrap_or(false),
             shortcut,
             names,
             muted: ids(&mut m, "muted"),
@@ -145,6 +148,7 @@ impl Settings {
         m.insert("notifyPlug".into(), json!(self.notify_plug));
         m.insert("notifyAdvice".into(), json!(self.notify_advice));
         m.insert("advice".into(), json!(self.advice));
+        m.insert("wifiDetails".into(), json!(self.wifi_details));
         m.insert("shortcut".into(), json!(self.shortcut));
         m.insert("names".into(), json!(self.names));
         m.insert("muted".into(), json!(self.muted));
@@ -155,28 +159,49 @@ impl Settings {
     }
 }
 
-/// Lecture tolérante : fichier, sinon sa copie temporaire (arrêt pendant une écriture), sinon rien
+/// Lecture tolérante : fichier, sinon sa copie temporaire (arrêt pendant une écriture), sinon la version précédente
 fn read_json(file: &Path) -> Option<Value> {
-    for f in [file.to_path_buf(), tmp_path(file)] {
-        if let Some(v) = fs::read(&f).ok().and_then(|b| serde_json::from_slice::<Value>(strip_bom(&b)).ok()) {
-            return Some(v);
-        }
-    }
-    None
+    [file.to_path_buf(), tmp_path(file), bak_path(file)].iter().find_map(|f| parse(f))
+}
+/// Contenu d'un fichier de données, s'il est intact (une coupure de courant peut le laisser vide ou rempli de zéros)
+fn parse(file: &Path) -> Option<Value> {
+    let v = serde_json::from_slice::<Value>(strip_bom(&fs::read(file).ok()?)).ok()?;
+    (v.is_object() || v.is_array()).then_some(v)
 }
 fn strip_bom(b: &[u8]) -> &[u8] {
     b.strip_prefix(&[0xEF, 0xBB, 0xBF]).unwrap_or(b)
 }
-fn tmp_path(file: &Path) -> PathBuf {
+fn with_suffix(file: &Path, suffix: &str) -> PathBuf {
     let mut s = file.as_os_str().to_owned();
-    s.push(".tmp");
+    s.push(suffix);
     PathBuf::from(s)
 }
+fn tmp_path(file: &Path) -> PathBuf {
+    with_suffix(file, ".tmp")
+}
+fn bak_path(file: &Path) -> PathBuf {
+    with_suffix(file, ".bak")
+}
 
-/// Écrit dans un fichier temporaire puis le renomme : un arrêt brutal ne laisse jamais un JSON tronqué
+/// Écrit dans un fichier temporaire, attend que le disque l'ait vraiment enregistré, puis le renomme : ni un arrêt
+/// brutal ni une coupure de courant ne laissent un JSON tronqué
 pub fn write_atomic(file: &Path, data: &[u8]) -> std::io::Result<()> {
+    replace(file, data, false)
+}
+/// Comme `write_atomic`, en gardant la version précédente (`.bak`) si elle est intacte
+fn write_backed(file: &Path, data: &[u8]) -> std::io::Result<()> {
+    replace(file, data, true)
+}
+fn replace(file: &Path, data: &[u8], backup: bool) -> std::io::Result<()> {
     let tmp = tmp_path(file);
-    fs::write(&tmp, data)?;
+    {
+        let mut f = fs::File::create(&tmp)?;
+        std::io::Write::write_all(&mut f, data)?;
+        let _ = f.sync_all();
+    }
+    if backup && parse(file).is_some() {
+        let _ = fs::rename(file, bak_path(file)); // un arrêt ici : la copie temporaire, complète, est relue
+    }
     if fs::rename(&tmp, file).is_err() {
         // Renommage refusé (antivirus qui tient le fichier…) : écriture directe
         fs::write(file, data)?;
@@ -190,6 +215,16 @@ pub struct Engine {
     pub snapshot: Option<Snapshot>,
     pub history: Vec<Value>,
     pub settings: Settings,
+    /// Surnom ou silence passé à un nouvel identifiant à la dernière collecte : l'interface doit relire les préférences
+    pub prefs_moved: bool,
+}
+
+/// Modèle d'un appareil sans numéro de série. Windows lui fabrique alors un identifiant qui dépend de la prise
+/// (« USB\\VID_046D&PID_C52B\\6&1A2B3C&0&2 » : un « & » en deuxième position), qui change donc avec elle.
+fn unserialized_model(id: &str) -> Option<String> {
+    let (model, instance) = id.rsplit_once('\\')?;
+    let up = model.to_uppercase();
+    (["USB\\", "USBSTOR\\", "DISPLAY\\"].iter().any(|p| up.starts_with(p)) && instance.as_bytes().get(1) == Some(&b'&')).then_some(up)
 }
 
 impl Engine {
@@ -201,17 +236,17 @@ impl Engine {
             _ => vec![],
         };
         let settings = Settings::from_value(read_json(&dir.join("settings.json")).unwrap_or(Value::Null));
-        Engine { dir, snapshot: None, history, settings }
+        Engine { dir, snapshot: None, history, settings, prefs_moved: false }
     }
 
     pub fn dir(&self) -> &Path {
         &self.dir
     }
     fn save_settings(&self) {
-        let _ = write_atomic(&self.dir.join("settings.json"), serde_json::to_string_pretty(&self.settings.to_value()).unwrap_or_default().as_bytes());
+        let _ = write_backed(&self.dir.join("settings.json"), serde_json::to_string_pretty(&self.settings.to_value()).unwrap_or_default().as_bytes());
     }
     fn save_history(&self) {
-        let _ = write_atomic(&self.dir.join("history.json"), serde_json::to_string(&self.history).unwrap_or_default().as_bytes());
+        let _ = write_backed(&self.dir.join("history.json"), serde_json::to_string(&self.history).unwrap_or_default().as_bytes());
     }
 
     /// Intègre une nouvelle collecte : prises et conseils, surnoms, consommation estimée, branchements.
@@ -221,6 +256,7 @@ impl Engine {
         next.devices.retain(|d| d.status != "paired" && !d.tags.iter().any(|t| t == "internal" || t == "virtual"));
         let learned = ports::enrich_with(&mut next, &self.memory());
         self.learn(learned);
+        self.follow_moved(&next);
         self.apply_names(&mut next);
         self.enrich_power(&mut next, true);
         let events = match &self.snapshot {
@@ -304,6 +340,42 @@ impl Engine {
         Ok(self.prefs())
     }
 
+    /// Appareil sans numéro de série branché sur une autre prise : son surnom et son silence le suivent. Seulement sans
+    /// ambiguïté : un seul appareil de ce modèle branché, encore inconnu à cette place, et un seul réglage pour ce modèle.
+    fn follow_moved(&mut self, s: &Snapshot) {
+        let mut present: HashMap<String, Vec<&str>> = HashMap::new();
+        for d in &s.devices {
+            if let Some(m) = unserialized_model(&d.id) {
+                present.entry(m).or_default().push(&d.id);
+            }
+        }
+        let former = |keys: Vec<&String>, model: &str, id: &str| -> Option<String> {
+            let same: Vec<&String> = keys.into_iter().filter(|k| unserialized_model(k).as_deref() == Some(model)).collect();
+            match same.as_slice() {
+                [k] if k.as_str() != id => Some(k.to_string()),
+                _ => None,
+            }
+        };
+        self.prefs_moved = false;
+        for (model, ids) in &present {
+            let [id] = ids.as_slice() else { continue };
+            if let Some(old) = former(self.settings.names.keys().collect(), model, id) {
+                if let Some(name) = self.settings.names.remove(&old) {
+                    self.settings.names.insert(id.to_string(), name);
+                    self.prefs_moved = true;
+                }
+            }
+            if let Some(old) = former(self.settings.muted.iter().collect(), model, id) {
+                self.settings.muted.retain(|m| *m != old);
+                self.settings.muted.push(id.to_string());
+                self.prefs_moved = true;
+            }
+        }
+        if self.prefs_moved {
+            self.save_settings();
+        }
+    }
+
     fn apply_names(&self, s: &mut Snapshot) {
         for d in &mut s.devices {
             d.alias = self.settings.names.get(&d.id).cloned();
@@ -353,7 +425,7 @@ impl Engine {
         let s = &self.settings;
         json!({
             "notify": s.notify, "notifyPlug": s.notify_plug, "notifyAdvice": s.notify_advice, "advice": s.advice,
-            "shortcut": s.shortcut, "names": s.names, "muted": s.muted, "dismissed": s.dismissed,
+            "wifiDetails": s.wifi_details, "shortcut": s.shortcut, "names": s.names, "muted": s.muted, "dismissed": s.dismissed,
             "outputs": s.outputs.iter().filter(|(_, (_, user))| *user).map(|(k, (to, _))| (k.clone(), json!(to))).collect::<Map<String, Value>>(),
         })
     }
@@ -366,6 +438,7 @@ impl Engine {
                 "notify" => &mut s.notify,
                 "notifyPlug" => &mut s.notify_plug,
                 "notifyAdvice" => &mut s.notify_advice,
+                "wifiDetails" => &mut s.wifi_details,
                 _ => &mut s.advice,
             } = b;
         } else if key == "shortcut" {
@@ -457,6 +530,7 @@ impl Engine {
     pub fn clear_history(&mut self) {
         self.history.clear();
         self.save_history();
+        let _ = fs::remove_file(bak_path(&self.dir.join("history.json"))); // effacé pour de bon
     }
 
     /// Appareil USB à éjecter pour un disque de l'instantané courant. L'interface ne donne que l'identifiant de
@@ -560,9 +634,55 @@ mod tests {
     }
 
     #[test]
+    fn reglages_retrouves_apres_une_coupure_de_courant() {
+        let dir = tmpdir();
+        let mut e = Engine::open(&dir);
+        e.set_name("A", "Disque photos").unwrap();
+        e.set_name("B", "Souris").unwrap();
+        // Fichier rempli de zéros : la version précédente est relue, et jamais remplacée par le fichier abîmé
+        fs::write(dir.join("settings.json"), vec![0u8; 300]).unwrap();
+        let mut e = Engine::open(&dir);
+        assert_eq!(e.settings.names.get("A").map(String::as_str), Some("Disque photos"));
+        e.set_muted("C", true).unwrap();
+        fs::write(dir.join("settings.json"), b"").unwrap();
+        assert_eq!(Engine::open(&dir).settings.names.get("A").map(String::as_str), Some("Disque photos"));
+        // Un journal effacé l'est aussi dans la copie de secours
+        e.apply(snap(vec![dev("M")]));
+        e.apply(snap(vec![dev("M"), dev("N")]));
+        e.apply(snap(vec![dev("M")]));
+        assert!(bak_path(&dir.join("history.json")).exists());
+        e.clear_history();
+        assert!(!bak_path(&dir.join("history.json")).exists());
+    }
+
+    #[test]
+    fn surnom_et_silence_suivent_un_appareil_sans_numero_de_serie() {
+        const A: &str = "USB\\VID_046D&PID_C52B\\6&1A2B3C&0&2";
+        const B: &str = "USB\\VID_046D&PID_C52B\\6&1A2B3C&0&3";
+        let mut e = Engine::open(tmpdir());
+        e.apply(snap(vec![dev(A)]));
+        e.set_name(A, "Ma souris").unwrap();
+        e.set_muted(A, true).unwrap();
+        e.apply(snap(vec![]));
+        e.apply(snap(vec![dev(B)]));
+        assert!(e.prefs_moved);
+        assert_eq!(e.snapshot.as_ref().unwrap().devices[0].alias.as_deref(), Some("Ma souris"));
+        assert_eq!((e.prefs()["names"].clone(), e.prefs()["muted"].clone()), (json!({ B: "Ma souris" }), json!([B])));
+        // Deux souris identiques branchées : impossible de savoir laquelle, rien ne bouge
+        e.apply(snap(vec![dev(A), dev(B)]));
+        assert!(!e.prefs_moved);
+        assert_eq!(e.prefs()["names"], json!({ B: "Ma souris" }));
+        // Un numéro de série désigne un appareil précis : son surnom ne passe pas à un autre
+        let (x, y) = ("USB\\VID_0781&PID_5581\\4C530001", "USB\\VID_0781&PID_5581\\4C530002");
+        e.set_name(x, "Clé rouge").unwrap();
+        e.apply(snap(vec![dev(y)]));
+        assert_eq!(e.snapshot.as_ref().unwrap().devices[0].alias, None);
+    }
+
+    #[test]
     fn preferences_validees() {
         let mut e = Engine::open(tmpdir());
-        assert_eq!(e.prefs(), json!({ "notify": true, "notifyPlug": true, "notifyAdvice": true, "advice": true, "shortcut": null, "names": {}, "muted": [], "dismissed": [], "outputs": {} }));
+        assert_eq!(e.prefs(), json!({ "notify": true, "notifyPlug": true, "notifyAdvice": true, "advice": true, "wifiDetails": false, "shortcut": null, "names": {}, "muted": [], "dismissed": [], "outputs": {} }));
         assert_eq!(e.set_pref("notifyPlug", &json!(false)).unwrap()["notifyPlug"], false);
         assert_eq!(e.set_pref("shortcut", &json!("CommandOrControl+Alt+P")).unwrap()["shortcut"], "CommandOrControl+Alt+P");
         assert_eq!(e.set_pref("shortcut", &json!("Ctrl+Alt+Delete")), Err("invalid-pref"));

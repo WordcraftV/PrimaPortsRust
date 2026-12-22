@@ -67,6 +67,7 @@ fn alimentation_instantanee_et_sorties_video() {
     let p = power_now();
     eprintln!("alimentation : secteur {}, batterie {}, {:?} W", p.on_ac, p.has_battery, p.draw_w);
     assert!(p.draw_w.is_none() || (!p.on_ac && p.has_battery));
+    eprintln!("portable : {}", primaports_core::collect::system::is_laptop());
     // Sortie vidéo : empreinte de 12 caractères hexadécimaux, stable d'une lecture à l'autre
     let a = display_targets();
     let b = display_targets();

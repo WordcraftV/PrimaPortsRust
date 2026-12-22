@@ -2,6 +2,9 @@
 //! (sans WMI, bien plus rapide et sans service à réveiller).
 use crate::win::{from_wide, i32_at, multi_wide, u32_at, u64_at, wide, DevInfo, Handle, Key};
 use std::collections::HashMap;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Mutex, OnceLock};
+use std::time::{Duration, Instant};
 use windows_sys::Win32::Devices::Display::*;
 use windows_sys::Win32::Foundation::*;
 use windows_sys::Win32::NetworkManagement::IpHelper::{FreeMibTable, GetIfTable2, MIB_IF_TABLE2};
@@ -9,7 +12,7 @@ use windows_sys::Win32::NetworkManagement::WiFi::*;
 use windows_sys::Win32::Storage::FileSystem::*;
 use windows_sys::Win32::System::Ioctl::*;
 use windows_sys::Win32::System::Power::*;
-use windows_sys::Win32::System::Registry::HKEY_LOCAL_MACHINE;
+use windows_sys::Win32::System::Registry::{HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE};
 
 // ------------------------------------------------------------------ écrans
 pub struct Target {
@@ -100,6 +103,17 @@ pub fn system_power() -> SYSTEM_POWER_STATUS {
     s
 }
 
+/// PC portable ou tablette : type déclaré par le fabricant, ou écran rabattable. La présence d'une batterie ne suffit
+/// pas : Windows présente aussi un onduleur USB comme une batterie
+pub fn is_laptop() -> bool {
+    let role = unsafe { PowerDeterminePlatformRoleEx(POWER_PLATFORM_ROLE_V2) };
+    if role == PlatformRoleMobile || role == PlatformRoleSlate {
+        return true;
+    }
+    let mut caps: SYSTEM_POWER_CAPABILITIES = unsafe { std::mem::zeroed() };
+    unsafe { GetPwrCapabilities(&mut caps) && caps.LidPresent }
+}
+
 /// Relevé instantané de l'alimentation : sert à mesurer la consommation d'un écran (une lecture par seconde,
 /// seulement pendant la mesure demandée par l'utilisateur)
 #[derive(serde::Serialize, Clone, Debug)]
@@ -184,6 +198,44 @@ pub struct Adapter {
     pub pnp: String,
     pub kind: NetKind,
     pub wifi: Option<Wifi>,
+    /// Nom et signal du Wi‑Fi non lus : « ask » (accord de l'utilisateur à demander) ou « denied » (Windows refuse)
+    pub wifi_access: Option<&'static str>,
+}
+
+// Depuis Windows 11 24H2, lire le réseau Wi‑Fi en cours (nom, signal, point d'accès) passe par l'autorisation de
+// localisation : le premier appel refusé fait apparaître une demande de Windows. PrimaPorts ne lit donc ces détails que si
+// l'autorisation est déjà donnée, ou si l'utilisateur les a demandés dans la fiche du Wi‑Fi, et seulement fenêtre ouverte.
+const WIFI_LOCATION_BUILD: u32 = 26100;
+const SIGNAL_EVERY: Duration = Duration::from_secs(10);
+static WIFI_ASKED: AtomicBool = AtomicBool::new(false);
+static WIFI_WANTED: AtomicBool = AtomicBool::new(true);
+/// Dernière lecture réussie : après un refus, seule la collecte réessaie (pas le relevé de chaque seconde)
+static WIFI_READABLE: AtomicBool = AtomicBool::new(false);
+static SIGNALS: Mutex<Vec<(String, Instant, Option<u32>)>> = Mutex::new(Vec::new());
+
+/// L'utilisateur a demandé le nom et le signal du Wi‑Fi : Windows peut lui demander son accord
+pub fn allow_wifi_details(on: bool) {
+    WIFI_ASKED.store(on, Ordering::Relaxed);
+}
+/// Fenêtre ouverte ou non : fenêtre fermée, personne ne regarde ces détails et ils ne sont pas lus
+pub fn want_wifi_details(on: bool) {
+    WIFI_WANTED.store(on, Ordering::Relaxed);
+}
+fn wifi_needs_location() -> bool {
+    static NEEDS: OnceLock<bool> = OnceLock::new();
+    *NEEDS.get_or_init(|| {
+        let build = Key::open(HKEY_LOCAL_MACHINE, r"SOFTWARE\Microsoft\Windows NT\CurrentVersion").and_then(|k| k.string("CurrentBuildNumber")).and_then(|b| b.parse::<u32>().ok());
+        build.is_none_or(|b| b >= WIFI_LOCATION_BUILD)
+    })
+}
+/// Localisation déjà autorisée pour le PC, l'utilisateur et les applications de bureau
+fn location_allowed() -> bool {
+    const STORE: &str = r"SOFTWARE\Microsoft\Windows\CurrentVersion\CapabilityAccessManager\ConsentStore\location";
+    let allow = |root, path: &str| Key::open(root, path).and_then(|k| k.string("Value")).is_some_and(|v| v.eq_ignore_ascii_case("Allow"));
+    allow(HKEY_LOCAL_MACHINE, STORE) && allow(HKEY_CURRENT_USER, STORE) && allow(HKEY_CURRENT_USER, &format!(r"{STORE}\NonPackaged"))
+}
+fn wifi_permitted() -> bool {
+    !wifi_needs_location() || WIFI_ASKED.load(Ordering::Relaxed) || location_allowed()
 }
 
 /// Connexion Wi‑Fi en cours (API Wi‑Fi de Windows)
@@ -249,7 +301,17 @@ pub fn network_adapters() -> Vec<Adapter> {
             let pnp = Key::open(HKEY_LOCAL_MACHINE, &format!("SYSTEM\\CurrentControlSet\\Control\\Network\\{{4D36E972-E325-11CE-BFC1-08002BE10318}}\\{guid}\\Connection"))
                 .and_then(|k| k.string("PnPInstanceId"))
                 .unwrap_or_default();
-            let wifi = if kind == NetKind::Wifi { wlan.as_ref().and_then(|w| w.connection(&r.InterfaceGuid, true)) } else { None };
+            let (mut wifi, mut wifi_access) = (None, None);
+            if kind == NetKind::Wifi && WIFI_WANTED.load(Ordering::Relaxed) {
+                if wifi_permitted() {
+                    wifi = wlan.as_ref().and_then(|w| w.connection(&r.InterfaceGuid, true));
+                    WIFI_READABLE.store(wifi.is_some(), Ordering::Relaxed);
+                    wifi_access = (wifi.is_none() && wifi_needs_location()).then_some("denied");
+                } else {
+                    WIFI_READABLE.store(false, Ordering::Relaxed);
+                    wifi_access = Some("ask");
+                }
+            }
             out.push(Adapter {
                 guid,
                 alias: from_wide(&r.Alias),
@@ -259,6 +321,7 @@ pub fn network_adapters() -> Vec<Adapter> {
                 pnp,
                 kind,
                 wifi,
+                wifi_access,
             });
         }
         FreeMibTable(table as *const _);
@@ -296,7 +359,21 @@ pub fn net_samples() -> Vec<NetSample> {
             if out.iter().any(|x| x.id == id) {
                 continue;
             }
-            let signal = if kind == NetKind::Wifi { wlan.get_or_insert_with(Wlan::open).as_ref().and_then(|w| w.connection(&r.InterfaceGuid, false)).map(|c| c.signal) } else { None };
+            // Signal relu toutes les 10 s : il varie lentement, et chaque lecture compte comme un accès à la localisation
+            let signal = if kind == NetKind::Wifi && WIFI_READABLE.load(Ordering::Relaxed) {
+                let mut cache = SIGNALS.lock().unwrap_or_else(|e| e.into_inner());
+                match cache.iter().find(|(g, at, _)| *g == id && at.elapsed() < SIGNAL_EVERY) {
+                    Some((_, _, s)) => *s,
+                    None => {
+                        let s = wlan.get_or_insert_with(Wlan::open).as_ref().and_then(|w| w.connection(&r.InterfaceGuid, false)).map(|c| c.signal);
+                        cache.retain(|(g, _, _)| *g != id);
+                        cache.push((id.clone(), Instant::now(), s));
+                        s
+                    }
+                }
+            } else {
+                None
+            };
             out.push(NetSample { id, rx: r.InOctets, tx: r.OutOctets, link_mbps: (r.ReceiveLinkSpeed as f64 / 1e6).round(), signal });
         }
         FreeMibTable(table as *const _);

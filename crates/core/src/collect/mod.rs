@@ -147,6 +147,7 @@ struct Attachment {
 
 pub struct Collector {
     computer: Option<Computer>,
+    laptop: Option<bool>,
     edid: HashMap<String, Option<system::Edid>>,
 }
 
@@ -158,7 +159,7 @@ impl Default for Collector {
 
 impl Collector {
     pub fn new() -> Self {
-        Collector { computer: None, edid: HashMap::new() }
+        Collector { computer: None, laptop: None, edid: HashMap::new() }
     }
 
     pub fn collect(&mut self) -> Snapshot {
@@ -613,6 +614,7 @@ impl Collector {
             d.add_info("iface", n.alias.clone());
             d.add_info("mac", n.mac.clone());
             d.speed_mbps = Some(n.mbps);
+            d.add_info("wifiAccess", n.wifi_access.map(Value::from).unwrap_or(Value::Null));
             if let Some(w) = &n.wifi {
                 d.add_info("ssid", w.ssid.clone());
                 d.add_info("signal", w.signal);
@@ -722,6 +724,7 @@ impl Collector {
         let power = Power {
             on_ac,
             has_battery,
+            laptop: Some(*self.laptop.get_or_insert_with(system::is_laptop)),
             battery_percent: (has_battery && sp.BatteryLifePercent <= 100).then_some(sp.BatteryLifePercent as i64),
             charging: bat.charging,
             charge_w,
