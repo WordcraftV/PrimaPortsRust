@@ -1,9 +1,10 @@
 # Journal des changements
 
-## 2.5.1 — Éjection et ouverture de la fenêtre
+## 2.5.1 — Hors ligne pour de bon
 
+- **Hors ligne, moteur web compris** : WebView2, le composant de Windows qui affiche la fenêtre, contactait Microsoft de lui-même (réglages d'Edge, mises à jour de ses composants), avec un identifiant fixe et la version de Windows. Il ne trouve plus aucun serveur, et un contrôle automatique le vérifie à chaque version. Windows continue de tenir WebView2 à jour de son côté.
 - **Deux disques éjectés coup sur coup** : le premier n'est plus annoncé « débranché » juste après le message qui dit que vous pouvez le retirer.
-- **Ouverture de la fenêtre** : si WebView2, le composant de Windows qui l'affiche, la refuse un instant, elle s'ouvre dès que possible au lieu de rester fermée.
+- **Ouverture de la fenêtre** : si WebView2 la refuse un instant, juste après une mise à jour de PrimaPorts par exemple, elle s'ouvre dès que possible au lieu de rester fermée.
 
 ## 2.5.0 — Batterie, faux contacts et claviers inconnus
 

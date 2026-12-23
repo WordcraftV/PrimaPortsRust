@@ -121,6 +121,12 @@ jobs:
         run: |
           gh run download $env:GITHUB_RUN_ID --name PrimaPorts-windows --dir out --repo $env:GITHUB_REPOSITORY
           gh run download $env:GITHUB_RUN_ID --name interne-temoin-ci --dir temoin --repo $env:GITHUB_REPOSITORY
-      - name: Premier lancement, et faux fichiers système à côté des programmes
+          # Dernière version construite sans erreur sur cette branche, pour essayer la mise à jour (gardée 90 jours par GitHub)
+          $last = gh run list --workflow ci.yml --branch $env:GITHUB_REF_NAME --status success --limit 1 --json databaseId --jq '.[].databaseId' --repo $env:GITHUB_REPOSITORY
+          if ($last) { gh run download $last --name PrimaPorts-windows --dir avant --repo $env:GITHUB_REPOSITORY }
+          $global:LASTEXITCODE = 0
+      - name: Premier lancement, faux fichiers système, hors ligne, mise à jour
         shell: pwsh
-        run: ./tools/check-portable.ps1 -Exe (Get-ChildItem out/*portable.exe).FullName -Setup (Get-ChildItem out/*Setup*.exe).FullName -Control temoin/primaports-collect.exe
+        run: |
+          $before = Get-ChildItem avant/*portable.exe -ErrorAction SilentlyContinue
+          ./tools/check-portable.ps1 -Exe (Get-ChildItem out/*portable.exe).FullName -Setup (Get-ChildItem out/*Setup*.exe).FullName -Control temoin/primaports-collect.exe -Previous $before.FullName

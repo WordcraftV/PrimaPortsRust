@@ -88,7 +88,7 @@ PrimaPorts renders its interface with WebView2, already present on up-to-date Wi
 
 ## Privacy
 
-PrimaPorts sends nothing: no internet connection of its own, no telemetry, no account. Its window is displayed by WebView2, the Windows component based on Microsoft Edge, which may contact Microsoft by itself (for updates, for example).
+PrimaPorts runs **entirely offline**: no internet connection, no telemetry, no account. WebView2, the Windows component that displays its window, would contact Microsoft by itself: PrimaPorts sets it up so that it cannot find any server, and an automatic check verifies it for every version.
 
 **Wi‑Fi**: Windows 11 (24H2 and later) only shares the network name and signal with apps allowed to use location. PrimaPorts only asks for them when you click "Show name and signal" in the Wi‑Fi details, and never reads your position.
 

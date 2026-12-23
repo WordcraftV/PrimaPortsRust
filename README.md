@@ -90,7 +90,7 @@ PrimaPorts affiche son interface avec WebView2, déjà présent sur Windows 10 e
 
 ## Vie privée
 
-PrimaPorts n'envoie rien : aucune connexion Internet de sa part, aucune télémétrie, aucun compte. Sa fenêtre est affichée par WebView2, le composant de Windows fondé sur Microsoft Edge, qui peut de son côté contacter Microsoft (mises à jour, par exemple).
+PrimaPorts fonctionne **entièrement hors ligne** : aucune connexion Internet, aucune télémétrie, aucun compte. WebView2, le composant de Windows qui affiche sa fenêtre, contacterait Microsoft de lui-même : PrimaPorts le règle pour qu'il ne trouve aucun serveur, et un contrôle automatique le vérifie à chaque version.
 
 **Wi‑Fi** : Windows 11 (24H2 et suivants) réserve le nom du réseau et le signal aux applications autorisées à utiliser la localisation. PrimaPorts ne les demande que si vous cliquez sur « Afficher le nom et le signal » dans la fiche du Wi‑Fi, et ne lit jamais votre position.
 

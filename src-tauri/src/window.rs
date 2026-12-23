@@ -13,6 +13,10 @@ use tauri::{AppHandle, Emitter, LogicalPosition, LogicalSize, Manager, WebviewUr
 
 const LABEL: &str = "main";
 const DESTROY_AFTER: Duration = Duration::from_secs(30);
+/// Options du moteur web. D'abord celles de Tauri, que ce réglage remplace. Puis, hors ligne pour de bon : WebView2 ne trouve
+/// aucun serveur. De lui-même, il en contacte deux chez Microsoft (réglages d'Edge, mises à jour de ses composants), avec un
+/// identifiant fixe. L'interface n'en a pas besoin : Tauri la lui donne sans passer par le réseau.
+const WEB_OPTIONS: &str = r#"--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection --host-rules="MAP * ~NOTFOUND""#;
 /// Fenêtre refusée par WebView2 : un essai par seconde, vingt au plus
 const ATTEMPTS: u32 = 20;
 
@@ -238,6 +242,7 @@ fn create(app: &AppHandle, attempt: u32) {
         .min_inner_size(420.0, 480.0)
         .decorations(false)
         .visible(false)
+        .additional_browser_args(WEB_OPTIONS)
         // Glisser-déposer HTML (schéma du PC) au lieu du dépôt de fichiers de Tauri
         .disable_drag_drop_handler()
         // L'interface ne quitte jamais ses propres pages (un lien ou un fichier glissé n'est pas ouvert)
