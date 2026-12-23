@@ -65,7 +65,7 @@ const api = window.primaports;
 const $ = s => document.querySelector(s);
 const state = {
   snap: null, history: [], q: '', open: new Set(), fresh: new Set(), langPref: 'auto', openAtLogin: false, dirty: false,
-  prefs: { notify: true, notifyPlug: true, notifyAdvice: true, advice: true, shortcut: null, names: {}, muted: [], dismissed: [] },
+  prefs: { notify: true, notifyPlug: true, notifyAdvice: true, advice: true, keyboardAlert: true, shortcut: null, names: {}, muted: [], dismissed: [] },
   lq: '', logKind: 'all',  // recherche et filtre du journal
   renaming: null,          // appareil en cours de renommage (la liste n'est pas redessinée pendant la saisie)
   ejecting: new Set(),
@@ -92,7 +92,8 @@ const nameOf = x => state.prefs.names[x.id] || L.deviceName(x);
 const isMuted = id => state.prefs.muted.includes(id);
 
 // ------------------------------------------------------------------ conseils
-const activeAdvice = (s = state.snap) => state.prefs.advice && s ? (s.advice || []).filter(a => !state.prefs.dismissed.includes(a.key)) : [];
+const isShown = a => (a.kind === 'keyboard' ? state.prefs.keyboardAlert !== false : state.prefs.advice) && !state.prefs.dismissed.includes(a.key);
+const activeAdvice = (s = state.snap) => (s?.advice || []).filter(isShown);
 function adviceForDevice(id, s = state.snap) {
   const d = s?.devices.find(x => x.id === id);
   return d ? activeAdvice(s).find(a => a.deviceId === id || (a.kind === 'power' && d.portRef && a.portRef === d.portRef)) : null;
@@ -200,7 +201,7 @@ function renderSockets(s) {
       cellular: d.speedMbps ? L.rate(d.speedMbps) : L.t('ports.wireless'),
       thunderbolt: L.t('cat.dock'),
     }[d.portType] || L.t('ports.videoOut');
-    tiles.push({ type: d.portType, label: L.portLabel({ type: d.portType }), sub, device: d });
+    tiles.push({ type: d.portType, label: L.portLabel({ type: d.portType }), sub, device: d, warn: ['charger', 'loose'].includes(adviceForDevice(d.id, s)?.kind) });
   }
   const bt = s.devices.filter(d => d.portType === 'bluetooth');
   if (bt.length) tiles.push({ type: 'bluetooth', label: 'Bluetooth', sub: L.t('ports.wireless'), device: bt.length === 1 ? bt[0] : null, many: bt.length });
@@ -287,6 +288,7 @@ function row(d) {
   const shown = d.category === 'display' && infoOf(d, 'mode');
   if (shown) facts.push(`<span class="chip soft ${tip?.kind === 'screen' ? 'warn' : ''}" title="${esc(tip?.kind === 'screen' ? tipText : L.t('info.mode'))}">${tip?.kind === 'screen' ? icon('warn') : ''}${esc(L.mode(shown))}</span>`);
   if (d.category === 'dock') facts.push(`<span class="chip soft">${esc(dockSummary(d))}</span>`);
+  if (['loose', 'keyboard', 'charger'].includes(tip?.kind)) facts.push(`<span class="chip soft warn" title="${esc(tipText)}" aria-label="${esc(adviceText(tip).title)}">${icon('warn')}</span>`);
   if (d.battery != null) facts.push(`<span class="chip soft" title="${esc(L.t('dev.battery'))}">${icon('battery')}${esc(d.battery)} %</span>`);
   if (isMuted(d.id)) facts.push(`<span class="chip soft" title="${esc(L.t('dev.muted'))}" aria-label="${esc(L.t('dev.muted'))}">${icon('bellOff')}</span>`);
   // Surnom : le nom d'origine passe en sous-titre
@@ -561,13 +563,15 @@ function renderPower(p) {
       <p class="watts-cap">${p.drawW ? t('power.drawCap') : t('power.measuring')}</p>`;
   } else if (pc) {
     // Sur secteur : PC (estimé d'après les mesures sur batterie) + recharge, rapportés au chargeur
-    const total = pc + charge, max = p.chargerW || total;
-    const w = v => `${Math.min(100, (v / max) * 100).toFixed(1)}%`;
+    const drain = p.drainW || 0;   // la batterie aide un chargeur qui ne suffit pas
+    const total = Math.max(0, pc + charge - drain), max = p.chargerW || total || 1;
+    const w = v => `${Math.max(0, Math.min(100, (v / max) * 100)).toFixed(1)}%`;
     head = `<div class="watts"><b>≈ ${num(total, 0)}</b><span>W</span>${p.chargerW ? `<em>${t('power.of', { w: num(p.chargerW, 0) })}</em>` : ''}</div>
       <p class="watts-cap">${t('power.estCap')}</p>`;
-    bar = `<div class="split" role="img" aria-label="${esc(t('power.pc', { w: num(pc) }) + ', ' + t('power.recharge', { w: num(charge) }))}">
-        <i class="pc" style="width:${w(pc)}"></i><i class="bat" style="width:${w(charge)}"></i></div>
-      <div class="legend"><span><i class="pc"></i>${t('power.pc', { w: num(pc) })}</span><span><i class="bat"></i>${t('power.recharge', { w: num(charge) })}</span>
+    const second = drain ? t('power.fromBattery', { w: num(drain) }) : t('power.recharge', { w: num(charge) });
+    bar = `<div class="split" role="img" aria-label="${esc(t('power.pc', { w: num(pc) }) + ', ' + second)}">
+        <i class="pc" style="width:${w(pc - drain)}"></i><i class="bat" style="width:${w(charge)}"></i></div>
+      <div class="legend"><span><i class="pc"></i>${t('power.pc', { w: num(pc) })}</span><span><i class="bat"></i>${second}</span>
         ${p.chargerW ? `<span><i></i>${t('power.margin', { w: num(Math.max(0, p.chargerW - total), 0) })}</span>` : ''}</div>`;
   } else {
     head = `<div class="watts"><b>${charge ? num(charge) : '—'}</b><span>W</span></div>
@@ -580,7 +584,7 @@ function renderPower(p) {
     : `<button class="link accent" type="button" data-edit-charger>${t('power.set')}</button>`;
   const rows = [
     [t('power.charger'), p.onAC ? chargerRow : `${t('power.unplugged')}${p.chargerW ? ' · ' + t('power.chargerMax', { w: num(p.chargerW, 0) }) : ''}`],
-    p.onAC && [t('power.rechargeRow'), charge ? `${num(charge)} W` : t('power.idle')],
+    p.onAC && [t('power.rechargeRow'), charge ? `${num(charge)} W` : p.drainW ? t('power.draining', { w: num(p.drainW) }) : t('power.idle')],
     p.onAC && [t('power.pcRow'), pc ? `≈ ${num(pc)} W<small>${esc(t('power.measuredOn', { when }))}</small>` : t('power.notMeasured')],
     [t('power.usbRow'), `${num(p.usbW || 0)} W`],
   ].filter(Boolean);
@@ -589,6 +593,8 @@ function renderPower(p) {
   const runtime = p.remainingMinutes ? `${Math.floor(p.remainingMinutes / 60)} h ${String(p.remainingMinutes % 60).padStart(2, '0')}` : null;
   const batRows = [
     p.capacityWh && [t('power.energy'), `${num(p.remainingWh)} / ${num(p.capacityWh)} Wh`],
+    p.healthPercent && [t('power.health'), L.health(p.healthPercent), t('power.healthOf')],
+    p.cycles && [t('power.cycles'), num(p.cycles, 0)],
     p.voltage && [t('power.voltage'), `${num(p.voltage, 2)} V`],
     runtime && [t('power.runtime'), runtime],
   ].filter(Boolean);
@@ -599,7 +605,7 @@ function renderPower(p) {
     ${p.hasBattery ? `<div class="battery">
       <div class="battery-top"><span>${t('power.battery')}</span><b>${pct} %</b></div>
       <div class="meter ${pct < 20 ? 'low' : ''} ${p.charging ? 'charging' : ''}"><i style="width:${pct}%"></i></div>
-      <dl class="kv">${batRows.map(([k, v]) => `<div><dt>${k}</dt><dd>${esc(v)}</dd></div>`).join('')}</dl>
+      <dl class="kv">${batRows.map(([k, v, note]) => `<div><dt>${k}</dt><dd>${esc(v)}${note ? `<small>${esc(note)}</small>` : ''}</dd></div>`).join('')}</dl>
     </div>` : ''}`);
 }
 
@@ -640,7 +646,7 @@ function renderHistory() {
   if (!list.length) { setHtml(el, `<li class="none">${L.t('log.noResult')}</li>`); return; }
   setHtml(el, list.slice(0, state.lq || state.logKind !== 'all' ? HISTORY_MAX : 40).map(e => {
     const port = eventPort(e);
-    return `<li class="${e.type === 'added' ? 'added' : 'removed'}"><i class="dot"></i>
+    return `<li class="${['added', 'loose'].includes(e.type) ? e.type : 'removed'}"><i class="dot"></i>
       <span><b>${esc(nameOf(e))}</b><span>${esc(L.t('ev.' + e.type))}${port ? ' · ' + esc(port) : ''}</span></span>
       <time datetime="${esc(e.time)}" title="${esc(new Date(e.time).toLocaleString(L.locale))}">${esc(when(e.time))}</time></li>`;
   }).join(''));
@@ -693,18 +699,25 @@ function beat() {
   el.classList.add('beat');
 }
 
-api.onSnapshot(({ snapshot, events, prefs }) => {
+api.onSnapshot(({ snapshot, events, prefs, alerts = [], history }) => {
   beat();
   if (prefs) state.prefs = prefs;   // surnom passé avec l'appareil sur une autre prise
   state.snap = snapshot;
-  if (events.length) {
-    state.history = events.concat(state.history).slice(0, HISTORY_MAX);
+  if (events.length || alerts.length) {
+    state.history = history || events.concat(state.history).slice(0, HISTORY_MAX);
     events.forEach(e => { if (e.type === 'added') state.fresh.add(e.id); });
     if (!asleep()) {
+      // Conseils apparus à l'instant : chargeur trop faible, déconnexions à répétition, nouveau clavier
+      const alerted = alerts.filter(a => isShown(a) && !isMuted(a.deviceId));
+      for (const a of alerted) {
+        const d = snapshot.devices.find(x => x.id === a.deviceId) || a.device;
+        toast(adviceText(a, snapshot).title, a.watts != null ? L.t('power.draining', { w: L.num(a.watts) }) : d ? L.deviceName(d) : '', d?.category, true);
+      }
       // Appareils silencieux : ni notification ni bulle ; un conseil s'ajoute au branchement
       const docks = events.filter(x => x.category === 'dock');
       const inDock = e => docks.some(k => k.id === e.dock && k.type === e.type);
-      for (const e of events.filter(x => !isMuted(x.id) && !inDock(x)).slice(0, 4)) {
+      const told = e => e.quiet || alerted.some(a => a.kind === 'keyboard' && a.deviceId === e.id);   // appareil instable, éjecté à la demande, ou déjà annoncé
+      for (const e of events.filter(x => !isMuted(x.id) && !inDock(x) && !told(x)).slice(0, 4)) {
         const port = L.portLabel(e.port) || L.connLabel(e.connection);
         const tip = e.type === 'added' && adviceForDevice(e.id, snapshot);
         toast(nameOf(e), `${L.t('ev.' + e.type)}${port ? ' · ' + port : ''}${tip ? ' · ' + adviceText(tip, snapshot).title : ''}`, e.category, !!tip);
@@ -749,6 +762,8 @@ function report(s) {
   lines.push('', t('export.power'), `  • ${p.onAC ? t('power.onAC') : t('power.onBattery')}, ${t('export.batteryAt', { p: p.batteryPercent ?? '?' })}`);
   if (p.chargeW) lines.push(`  • ${t('export.recharge', { w: num(p.chargeW) })}`);
   if (p.drawW) lines.push(`  • ${t('export.draw', { w: num(p.drawW) })}`);
+  if (p.healthPercent) lines.push(`  • ${t('export.health', { p: p.healthPercent })}`);
+  if (p.cycles) lines.push(`  • ${t('export.cycles', { n: num(p.cycles, 0) })}`);
   lines.push(`  • ${t('export.usb', { w: num(p.usbW || 0) })}`);
   return lines.join('\r\n');
 }
@@ -834,13 +849,8 @@ async function eject(id) {
   state.ejecting.add(id); rerow(id);
   try {
     const r = await api.eject(id);
-    if (r.ok) toast(L.t('ej.ok'), L.t('ej.okBody', { name }), 'storage');
-    else {
-      // Windows dit qui bloque : un programme (son nom), un service, un fichier ouvert…
-      const app = r.veto === 3 && r.vetoName ? r.vetoName.split(/[\\/]/).pop().replace(/\.exe$/i, '') : '';
-      const why = r.code === 13 ? L.t('ej.gone') : app ? L.t('ej.busyApp', { app }) : r.veto > 0 ? L.t('ej.busyAny') : L.t('ej.failed');
-      toast(L.t('ej.busy'), why, 'storage', true);
-    }
+    const { title, text } = L.ejected(name, r);
+    toast(title, text, 'storage', !r.ok);
   } catch (e) { toast(L.t('ej.busy'), L.error(e), 'storage', true); }
   finally { state.ejecting.delete(id); rerow(id); }
 }
@@ -1118,6 +1128,9 @@ function settingsBody() {
       <section class="sp-section"><h3>${esc(t('set.advice'))}</h3>
         <div class="sw-list">${sw(p.advice, t('set.advice.show'), t('set.advice.d'), 'data-pref="advice"')}</div>
         ${p.dismissed.length ? `<button class="link" type="button" data-restore-advice>${esc(t('set.advice.restore', { n: p.dismissed.length }))}</button>` : ''}
+      </section>
+      <section class="sp-section"><h3>${esc(t('set.security'))}</h3>
+        <div class="sw-list">${sw(p.keyboardAlert !== false, t('set.keyboard'), t('set.keyboard.d'), 'data-pref="keyboardAlert"')}</div>
       </section>
       <section class="sp-section"><h3>${esc(t('set.shortcut'))}</h3>
         <div class="sw-list">${sw(p.shortcut, t('set.shortcut.on'), t('set.shortcut.d'), 'data-shortcut-toggle')}</div>

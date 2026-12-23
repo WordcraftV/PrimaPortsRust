@@ -36,7 +36,8 @@ jobs:
           $ErrorActionPreference = 'Stop'
           $s = (& .\collector\collect.ps1) -join '' | ConvertFrom-Json
           if (-not $s.computer.name) { throw 'Collecte vide' }
-          "PC : $($s.computer.model) · $(@($s.devices).Count) appareil(s) · $(@($s.ports).Count) prise(s)"
+          "PC : $($s.computer.model) · $(@($s.devices).Count) appareil(s) · $(@($s.ports).Count) prise(s) · $(@($s.keyboards).Count) clavier(s) USB"
+          "Batteries lues par le module C# : $(@([PrimaPorts.Batteries]::Read()).Count)"
 
   # À part : une faille publiée du jour au lendemain ne doit pas empêcher de construire l'application.
   # Outils de fabrication : signalés seulement ; ils ne sont pas dans l'application.

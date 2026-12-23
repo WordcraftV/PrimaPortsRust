@@ -1,4 +1,4 @@
-// PrimaPorts — lecture de la topologie USB via les IOCTL des hubs (comme USBView).
+// PrimaPorts — lecture de la topologie USB via les IOCTL des hubs (comme USBView), et de l'usure de la batterie.
 // Compilé à la volée par collect.ps1 (Add-Type, C# 5 : compatible Windows PowerShell 5.1).
 using System;
 using System.Collections.Generic;
@@ -56,14 +56,21 @@ namespace PrimaPorts
         [DllImport("setupapi.dll")]
         static extern bool SetupDiDestroyDeviceInfoList(IntPtr set);
         [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
-        static extern SafeFileHandle CreateFile(string name, uint access, uint share, IntPtr sa, uint disp, uint flags, IntPtr tmpl);
+        internal static extern SafeFileHandle CreateFile(string name, uint access, uint share, IntPtr sa, uint disp, uint flags, IntPtr tmpl);
         [DllImport("kernel32.dll", SetLastError = true)]
-        static extern bool DeviceIoControl(SafeFileHandle h, uint code, byte[] inBuf, int inSize, byte[] outBuf, int outSize, out int returned, IntPtr ov);
+        internal static extern bool DeviceIoControl(SafeFileHandle h, uint code, byte[] inBuf, int inSize, byte[] outBuf, int outSize, out int returned, IntPtr ov);
 
         public static List<UsbPort> Read()
         {
             var result = new List<UsbPort>();
-            Guid g = HubInterface;
+            foreach (var hub in Interfaces(HubInterface)) try { ReadHub(hub.Key, hub.Value, result); } catch { }
+            return result;
+        }
+
+        /// <summary>Chemins des interfaces d'un type (hubs USB, batteries), avec l'identifiant du périphérique</summary>
+        internal static List<KeyValuePair<string, string>> Interfaces(Guid g)
+        {
+            var result = new List<KeyValuePair<string, string>>();
             IntPtr set = SetupDiGetClassDevs(ref g, IntPtr.Zero, IntPtr.Zero, DIGCF_PRESENT | DIGCF_DEVICEINTERFACE);
             if (set == new IntPtr(-1)) return result;
             try
@@ -86,7 +93,7 @@ namespace PrimaPorts
                     finally { Marshal.FreeHGlobal(buf); }
                     var sb = new StringBuilder(512);
                     SetupDiGetDeviceInstanceId(set, ref info, sb, sb.Capacity, out req);
-                    try { ReadHub(path, sb.ToString(), result); } catch { }
+                    result.Add(new KeyValuePair<string, string>(path, sb.ToString()));
                 }
             }
             finally { SetupDiDestroyDeviceInfoList(set); }
@@ -185,6 +192,43 @@ namespace PrimaPorts
             byte attributes = rq[12 + 7], maxPower = rq[12 + 8];
             port.SelfPowered = (attributes & 0x40) != 0;
             port.MaxPowerMa = maxPower * (port.Speed >= 3 ? 8 : 2);
+        }
+    }
+
+    public class BatteryWear
+    {
+        public uint Full, Design;   // capacité pleine d'aujourd'hui et capacité d'origine
+        public uint Cycles;         // cycles de charge, 0 si la batterie ne les compte pas
+        public bool Backup;         // onduleur
+    }
+
+    public static class Batteries
+    {
+        static readonly Guid BatteryInterface = new Guid("72631e54-78a4-11d0-bcf7-00aa00b7b32a");
+        const uint IOCTL_QUERY_TAG = 0x294040, IOCTL_QUERY_INFORMATION = 0x294044;
+
+        /// <summary>Usure de chaque batterie, telle que Windows la donne : valeurs brutes, triées par app/alerts.js</summary>
+        public static List<BatteryWear> Read()
+        {
+            var result = new List<BatteryWear>();
+            foreach (var b in UsbTopology.Interfaces(BatteryInterface))
+            {
+                using (var h = UsbTopology.CreateFile(b.Key, 0xC0000000, 0x3, IntPtr.Zero, 3, 0, IntPtr.Zero))
+                {
+                    if (h.IsInvalid) continue;
+                    int ret; var tag = new byte[4];
+                    if (!UsbTopology.DeviceIoControl(h, IOCTL_QUERY_TAG, new byte[4], 4, tag, 4, out ret, IntPtr.Zero) || BitConverter.ToUInt32(tag, 0) == 0) continue;
+                    // BATTERY_QUERY_INFORMATION { BatteryTag, InformationLevel = BatteryInformation (0), AtRate }
+                    var query = new byte[12]; tag.CopyTo(query, 0);
+                    var info = new byte[64];
+                    if (!UsbTopology.DeviceIoControl(h, IOCTL_QUERY_INFORMATION, query, query.Length, info, info.Length, out ret, IntPtr.Zero)) continue;
+                    // BATTERY_INFORMATION : capacité d'origine à l'octet 12, capacité pleine à 16, cycles à 32
+                    result.Add(new BatteryWear {
+                        Design = BitConverter.ToUInt32(info, 12), Full = BitConverter.ToUInt32(info, 16), Cycles = BitConverter.ToUInt32(info, 32),
+                        Backup = (BitConverter.ToUInt32(info, 0) & 0x20000000) != 0 });
+                }
+            }
+            return result;
         }
     }
 }

@@ -209,6 +209,7 @@ kbd { font: 11px var(--mono); color: var(--muted); border: 1px solid var(--line-
 .timeline li { display: grid; grid-template-columns: 8px 1fr auto; gap: 10px; align-items: baseline; font-size: 13px; }
 .timeline .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--led); transform: translateY(-1px); }
 .timeline .removed .dot { background: var(--line-2); }
+.timeline .loose .dot { background: var(--amber); }
 .timeline b { font-weight: 550; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; display: block; }
 .timeline span { color: var(--muted); font-size: 12px; }
 .timeline time { color: var(--muted); font-size: 12px; }

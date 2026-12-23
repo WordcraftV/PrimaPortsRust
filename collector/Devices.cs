@@ -316,10 +316,17 @@ namespace PrimaPorts
         static Dictionary<string, ScreenInfo> ReadScreens()
         {
             var map = new Dictionary<string, ScreenInfo>();
-            uint np, nm;
-            if (GetDisplayConfigBufferSizes(QDC_ALL_PATHS, out np, out nm) != 0) return map;
-            var paths = new byte[np * PATH]; var modes = new byte[nm * MODE];
-            if (QueryDisplayConfig(QDC_ALL_PATHS, ref np, paths, ref nm, modes, IntPtr.Zero) != 0) return map;
+            uint np = 0, nm; byte[] paths = null;
+            // Pendant un branchement, le nombre de chemins change parfois entre les deux appels : Windows répond que la place
+            // manque (122), et on redemande. Sans cela, tous les écrans sembleraient débranchés un instant.
+            for (int attempt = 0, error = 122; error == 122 && attempt < 5; attempt++)
+            {
+                if (attempt > 0) Thread.Sleep(20);
+                if (GetDisplayConfigBufferSizes(QDC_ALL_PATHS, out np, out nm) != 0) return map;
+                paths = new byte[np * PATH];
+                error = QueryDisplayConfig(QDC_ALL_PATHS, ref np, paths, ref nm, new byte[nm * MODE], IntPtr.Zero);
+                if (error != 0) np = 0;
+            }
             for (int i = 0; i < np; i++)
             {
                 int o = i * PATH;

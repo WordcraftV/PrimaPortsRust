@@ -208,7 +208,7 @@ test('réglages validés', () => {
 
 test('préférences : valeurs par défaut, validation, raccourci désactivé par défaut', () => {
   const core = makeCore({ spawn: fakePowerShell().spawn });
-  assert.deepEqual(core.prefs, { notify: true, notifyPlug: true, notifyAdvice: true, advice: true, wifiDetails: false, shortcut: null, names: {}, muted: [], dismissed: [], outputs: {} });
+  assert.deepEqual(core.prefs, { notify: true, notifyPlug: true, notifyAdvice: true, advice: true, wifiDetails: false, keyboardAlert: true, shortcut: null, names: {}, muted: [], dismissed: [], outputs: {} });
   assert.equal(core.setPref('notifyPlug', false).notifyPlug, false);
   assert.equal(core.setPref('shortcut', 'CommandOrControl+Alt+P').shortcut, 'CommandOrControl+Alt+P');
   assert.throws(() => core.setPref('shortcut', 'Ctrl+Alt+Delete'), /invalid-pref/);
@@ -272,6 +272,107 @@ test("éjection : seul un disque USB de l'instantané peut être éjecté, par l
   const sent = ps.workers()[0].lines.find(l => l.startsWith('eject '));
   assert.equal(Buffer.from(sent.slice(6), 'base64').toString('utf8'), usbDisk.eject);
   core.stop();
+});
+
+// Moteur qui répond, à chaque collecte, l'instantané suivant ; `step` attend l'instantané publié
+function scripted(opts) {
+  const queue = [];
+  const ps = fakePowerShell((p, line) => {
+    if (line === 'collect') p.reply(queue.shift() || snap([]));
+    else if (line.startsWith('eject ')) p.reply({ code: 0, veto: 0, vetoName: '' });
+  });
+  const core = makeCore({ spawn: ps.spawn, timeoutMs: 2000, ...opts });
+  let last;
+  core.on('snapshot', x => { last = x; });
+  return { core, async step(s) {
+    queue.push(s);
+    if (!core.worker) core.start(); else await core.refresh();
+    if (core.inflight) await core.inflight;
+    return last;
+  } };
+}
+const onPort = (id, more) => ({ id, name: id, category: 'usb', connection: 'usb', portType: 'usb-a', tags: [], info: [], ...more });
+
+test('appareil instable : une seule alerte, et un journal lisible', async () => {
+  const { core, step } = scripted();
+  const both = () => snap([onPort('M'), onPort('D')]), alone = () => snap([onPort('M')]);
+  await step(both());
+  let alerts = 0, loud = 0, rewritten;
+  for (let i = 0; i < 8; i++) for (const s of [alone(), both()]) {
+    const r = await step(s);
+    assert.equal(r.events.length, 1);
+    alerts += r.alerts.length; loud += r.events[0].quiet ? 0 : 1; rewritten = r.history;
+  }
+  assert.deepEqual([alerts, loud], [1, 5]);
+  assert.deepEqual(core.history.map(h => h.type), ['added', 'loose', 'removed', 'added', 'removed', 'added', 'removed'], 'dernier état, constat, puis ce qui l’a précédé');
+  assert.equal(rewritten, core.history, 'l’interface reçoit le journal réécrit');
+  // Sur le disque : une fois par minute au plus tant que cela dure, et à la fermeture
+  await until(() => JSON.parse(fs.readFileSync(core.historyFile, 'utf8')).length === 7, 'constat enregistré');
+  const saved = core.historySaved;
+  await step(alone()); await step(both());
+  assert.equal(core.historySaved, saved);
+  core.historySaved -= 61e3;
+  await step(alone()); await step(both());
+  assert.ok(core.historySaved >= saved);
+  // Masqué : jusqu'à la fin de l'épisode seulement, et jamais écrit dans les réglages
+  const a = core.snapshot.advice[0];
+  assert.deepEqual([a.kind, a.count, core.shown(a)], ['loose', 10, true]);
+  assert.deepEqual(core.dismissAdvice(a.key).dismissed, [a.key]);
+  assert.deepEqual([core.shown(a), core.settings.dismissed.length], [false, 0]);
+  core.watch.contacts.map.clear();   // dix minutes de calme
+  const calm = await step(both());
+  assert.deepEqual([calm.snapshot.advice.length, core.shown(a), calm.history], [0, true, undefined]);
+  assert.equal((await step(alone())).events[0].quiet, undefined, 'de nouveau noté et notifié comme avant');
+  assert.match(core.log.read(), /alerte : loose cable/);
+  core.stop();
+});
+
+test('chargeur à peine branché : pas « trop faible »', async () => {
+  const { core, step } = scripted();
+  const read = async power => (await step(snap([], { power }))).snapshot.power.drainW;
+  assert.equal(await read({ onAC: true, drainW: 6 }), 6, 'déjà branché au lancement');
+  await read({ onAC: false, drawW: 14 });
+  assert.equal(await read({ onAC: true, drainW: 14 }), null, 'la batterie se vide encore un instant');
+  assert.equal(await read({ onAC: true, drainW: 5 }), 5, 'et si cela dure, on le dit');
+  core.stop();
+});
+
+test('disque éjecté à la demande : une entrée par appareil USB, et pas de seconde notification', async () => {
+  const drive = (id, eject, letter) => onPort(id, { category: 'storage', eject, info: [['volume', { letter }]] });
+  // Lecteur de cartes : deux disques, un seul appareil USB, éjectés ensemble
+  const all = () => [drive('CARTE1', 'USB\\VID_05E3\\1', 'E:'), drive('CARTE2', 'USB\\VID_05E3\\1', 'F:'), drive('CLE', 'USB\\VID_0781\\2', 'G:'), onPort('M', { eject: 'USB\\VID_046D\\3' })];
+  const { core, step } = scripted();
+  await step(snap(all()));
+  assert.deepEqual(core.drives().map(x => [x.device.id, x.letters]), [['CARTE1', ['E:', 'F:']], ['CLE', ['G:']]]);
+  assert.equal((await core.eject('CARTE1')).ok, true);
+  const r = await step(snap(all().slice(2)));
+  assert.deepEqual(r.events.map(e => [e.id, e.quiet]), [['CARTE1', true], ['CARTE2', true]]);
+  assert.equal(core.history.length, 2, 'l’activité, elle, le note');
+  assert.ok((await step(snap(all()))).events.every(e => !e.quiet), 'rebranchés');
+  assert.ok((await step(snap([]))).events.every(e => !e.quiet), 'puis arrachés : cette fois, c’est à signaler');
+  assert.deepEqual(core.drives(), []);
+  core.stop();
+});
+
+test('nouveau clavier : retenu d’un lancement à l’autre, identifiants gardés pour le moteur', async () => {
+  const dataDir = tmp(), MINE = 'USB\\VID_046D&PID_C31C\\ABC', DUCK = 'USB\\VID_03EB&PID_2401\\123';
+  const withKeys = ids => snap(ids.map(i => onPort(i)), { keyboards: ids.map(id => ({ id, name: 'Clavier' })), power: { onAC: true, hasBattery: true, wear: [{ full: 87, design: 100, cycles: 312 }] } });
+  const run = async (ids, f) => { const { core, step } = scripted({ dataDir }); const r = await step(withKeys(ids)); await f(r, core); core.stop(); };
+  await run([MINE], r => assert.deepEqual(r.alerts, [], 'le clavier déjà là au premier lancement est le bon'));
+  await run([MINE, DUCK], (r, core) => {
+    assert.deepEqual(r.alerts.map(a => a.key), ['keyboard:' + DUCK], 'branché pendant que PrimaPorts était fermé');
+    assert.equal('keyboards' in r.snapshot, false);
+    assert.deepEqual([r.snapshot.power.healthPercent, r.snapshot.power.cycles, r.snapshot.power.wear], [87, 312, undefined]);
+    core.setPref('advice', false);
+    assert.equal(core.shown(r.alerts[0]), true, 'la sécurité ne dépend pas du réglage des conseils');
+    core.setPref('keyboardAlert', false);
+    assert.equal(core.shown(r.alerts[0]), false);
+  });
+  await run([MINE, DUCK], r => assert.deepEqual([r.alerts, r.snapshot.advice], [[], []], 'une seule fois'));
+  // Liste abîmée ou modifiée à la main
+  const damaged = keyboards => { const d = tmp(); fs.writeFileSync(path.join(d, 'settings.json'), JSON.stringify({ keyboards })); const c = makeCore({ dataDir: d, spawn: fakePowerShell().spawn }); c.stop(); return c.settings.keyboards; };
+  assert.deepEqual(damaged({ A: 2, B: 'x', C: 0, D: 5000, E: 1.5 }), { A: 2, D: 100 });
+  assert.equal(damaged([1]), null);
 });
 
 test('Wi‑Fi et réseau mobile : ni événement ni journal ; partage de connexion USB : un branchement', async () => {
@@ -479,6 +580,8 @@ test('Windows : collecte réelle par worker.ps1', { skip: process.platform !== '
     const s2 = await core.refresh();
     assert.ok(s2.generatedAt);
     assert.ok(Array.isArray(s2.advice));
+    assert.equal('keyboards' in s2 || 'wear' in s2.power, false, 'valeurs brutes gardées pour le moteur');
+    assert.ok(core.settings.keyboards && typeof core.settings.keyboards === 'object', 'claviers présents retenus');
     // Éjection d'un appareil qui n'existe pas : Windows répond « introuvable » (CR_NO_SUCH_DEVNODE), sans rien éjecter
     core.snapshot = { ...s2, devices: [{ id: 'TEST', category: 'storage', eject: 'USB\\VID_0000&PID_0000\\PRIMAPORTS-TEST' }] };
     const r = await core.eject('TEST');

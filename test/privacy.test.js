@@ -54,7 +54,10 @@ test('surnoms, identifiants à éjecter, diagnostic et conseils anonymisés', ()
   s.devices[0].alias = 'Disque de Jean';
   s.devices[0].eject = 'USB\\VID_0781&PID_5581\\4C530001';
   s.diagnostic = { lanes: [{ hub: 'USB\\ROOT_HUB30\\4&1A2B&0', port: 1 }], displays: [{ instance: 'DISPLAY\\DELA1B2\\5&1A2B&0_UID1', tech: 10 }] };
-  s.advice = [{ key: 'speed:' + s.devices[0].id, kind: 'speed', deviceId: s.devices[0].id, portRef: s.ports[0].id, better: null }];
+  s.advice = [{ key: 'speed:' + s.devices[0].id, kind: 'speed', deviceId: s.devices[0].id, portRef: s.ports[0].id, better: null },
+    // Appareils absents de l'instantané, nommés par le conseil lui‑même
+    { key: 'loose:TEL\\4C530001', kind: 'loose', deviceId: 'TEL\\4C530001', count: 3, cause: 'cable', device: { name: 'iPhone de Jean', nameKey: null, category: 'phone', connection: 'usb' } },
+    { key: 'loose:X', kind: 'loose', deviceId: 'X', count: 3, cause: 'cable', device: { name: 'Ultra USB 3.0', alias: 'Clé de Jean', nameKey: null, category: 'storage', connection: 'usb' } }];
   const a = anonymize(s);
   const text = JSON.stringify(a);
   for (const secret of ['Jean', '4C530001', '1A2B']) assert.ok(!text.includes(secret), `« ${secret} » ne doit plus apparaître`);

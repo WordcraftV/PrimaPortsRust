@@ -1,5 +1,16 @@
 # Journal des changements
 
+## 1.8.0 — Batterie, faux contacts et claviers inconnus
+
+- **Santé de la batterie** : le panneau Alimentation affiche ce qu'il reste de sa capacité d'origine (« 87 % · bonne ») et ses cycles de charge, quand la batterie les donne.
+- **Chargeur trop faible** : un conseil et une notification quand la batterie se vide pour de bon alors que le PC est branché, avec la puissance perdue.
+- **Déconnexions à répétition** : un appareil qui se déconnecte sans arrêt (faux contact, câble abîmé, pile faible) donne un seul conseil, au lieu d'une pluie de notifications. Derrière un même hub, un seul conseil pour tous. L'activité garde le constat et le dernier état, sans chasser le reste.
+- **Nouveau clavier** : PrimaPorts prévient quand un appareil jamais vu sur ce PC se présente comme un clavier, l'astuce des clés USB piégées. Il ne bloque rien ; à régler dans *Paramètres* → *Sécurité*.
+- **Éjecter depuis l'icône** : clic droit sur l'icône près de l'horloge → *Éjecter…*, sans ouvrir la fenêtre. Une notification dit si vous pouvez débrancher, ou quel programme bloque.
+- **Écrans** : ils ne semblent plus débranchés un instant pendant que Windows en branche un autre.
+- **Disque éjecté** : son départ n'est plus annoncé une seconde fois.
+- **Hors ligne pour de bon** : au premier lancement, Electron téléchargeait un dictionnaire d'orthographe chez Google, même si PrimaPorts ne s'en sert pas. Rien de personnel n'était envoyé, mais l'application devait rester hors ligne : toute connexion est maintenant impossible, et un contrôle automatique le vérifie à chaque version.
+
 ## 1.7.1 — Sécurité et vie privée
 
 - **Fichier de diagnostic** : votre nom d'utilisateur Windows et celui du PC y sont masqués sous toutes leurs formes (nom court « PRENOM~1 », adresse de page, majuscules…). La version précédente pouvait en laisser passer, par exemple dans le chemin d'un fichier.

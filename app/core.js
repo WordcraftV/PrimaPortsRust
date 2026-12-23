@@ -5,6 +5,7 @@ const path = require('path');
 const childProcess = require('child_process');
 const { EventEmitter } = require('events');
 const Ports = require('./ports');
+const Alerts = require('./alerts');
 const { Log } = require('./log');
 
 // Chemin complet : jamais un « powershell.exe » trouvé dans le dossier courant ou le PATH
@@ -14,6 +15,7 @@ const PS = ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-Fil
 const WEEK = 7 * 24 * 3600e3;
 const DRAW_EVERY = 2 * 60e3;          // une mesure de consommation retenue toutes les 2 min au plus
 const HISTORY_MAX = 500;
+const FLAP_SAVE = 60e3;               // journal d'un appareil instable : écrit une fois par minute au plus, pas à chaque déconnexion
 const SLOW = 5000;                    // une collecte plus longue est notée au journal de diagnostic
 // Code du collecteur envoyé au worker (lu dans l'archive de l'application, protégée par Electron)
 const SOURCES = ['Devices.cs', 'UsbTopology.cs', 'collect.ps1'];
@@ -35,6 +37,7 @@ const PREFS = {
   notifyAdvice: [true, v => typeof v === 'boolean'],    // … pour les conseils (appareil ralenti, prise trop sollicitée)
   advice: [true, v => typeof v === 'boolean'],          // conseils affichés dans la fenêtre
   wifiDetails: [false, v => typeof v === 'boolean'],    // nom et signal du Wi‑Fi (Windows 11 les lie à la localisation)
+  keyboardAlert: [true, v => typeof v === 'boolean'],   // prévenir quand un appareil jamais vu se présente comme un clavier
   shortcut: [null, v => v === null || SHORTCUTS.includes(v)],   // raccourci global : désactivé par défaut
 };
 const MAX_NAME = 60, MAX_ENTRIES = 500;
@@ -55,21 +58,19 @@ function cleanSettings(s) {
     .filter(([k, o]) => validOutput(k) && o && validTarget(o.to)).map(([k, o]) => [k, { to: o.to, user: o.user === true }]).slice(0, MAX_ENTRIES));
   s.measured = Object.fromEntries(Object.entries(obj(s.measured))
     .filter(([k, m]) => validId(k) && k.length <= 64 && m && validWatts(m.w)).map(([k, m]) => [k, { w: m.w, at: typeof m.at === 'string' ? m.at : '' }]).slice(0, MAX_ENTRIES));
+  // Claviers déjà vus (voir app/alerts.js) ; null tant qu'aucune collecte n'a eu lieu
+  s.keyboards = s.keyboards && typeof s.keyboards === 'object' && !Array.isArray(s.keyboards)
+    ? Object.fromEntries(Object.entries(s.keyboards).filter(([k, n]) => validId(k) && Number.isInteger(n) && n > 0).map(([k, n]) => [k, Math.min(n, 100)]).slice(0, MAX_ENTRIES)) : null;
   return s;
 }
+
+// Disque USB que Windows peut éjecter : l'appareil vient du collecteur, jamais de l'interface
+const ejectable = d => d.category === 'storage' && typeof d.eject === 'string' && /^USB\\[^\r\n]{1,500}$/i.test(d.eject);
 
 // Contenu d'un fichier de données, s'il est intact (une coupure de courant peut le laisser vide ou rempli de zéros)
 function parseFile(file) {
   try { const v = JSON.parse(stripBom(fs.readFileSync(file, 'utf8'))); return v && typeof v === 'object' ? v : undefined; }
   catch { return undefined; }
-}
-
-// Modèle d'un appareil sans numéro de série. Windows lui fabrique alors un identifiant qui dépend de la prise
-// (« USB\\VID_046D&PID_C52B\\6&1A2B3C&0&2 » : un « & » en deuxième position), qui change donc avec elle.
-function unserializedModel(id) {
-  const i = String(id).lastIndexOf('\\');
-  const model = String(id).slice(0, i).toUpperCase();
-  return i > 0 && id[i + 2] === '&' && /^(USB|USBSTOR|DISPLAY)\\/.test(model) ? model : null;
 }
 
 class Core extends EventEmitter {
@@ -117,6 +118,10 @@ class Core extends EventEmitter {
     this.windowOpen = true;     // fenêtre fermée, les détails du Wi‑Fi ne sont pas lus
     this.wifiMode = 'allowed';  // dernier réglage envoyé au worker
     this.closed = false;
+    this.watch = new Alerts.Watch();
+    this.hidden = new Set();    // conseils passagers masqués : jusqu'à la fin de l'épisode, jamais enregistrés
+    this.historySaved = 0;      // dernière écriture du journal
+    this.leaving = [];          // disque que l'utilisateur vient d'éjecter : il le sait, son départ n'est pas notifié
   }
 
   // ---------------------------------------------------------------- fichiers (écriture atomique)
@@ -188,6 +193,7 @@ class Core extends EventEmitter {
 
   stop() {
     this.stopped = true;
+    if (this.history[0]?.flap) this.#saveHistory();   // dernier état d'un appareil instable, pas encore écrit
     for (const t of this.timers) clearTimeout(t);
     this.timers.clear();
     for (const p of [this.worker, this.watcher]) {
@@ -375,19 +381,47 @@ class Core extends EventEmitter {
       const moved = this.#followMoved(next);
       this.#applyNames(next);
       next.power = this.#enrichPower(next.power || {});
+      // Au branchement, Windows annonce le secteur quelques secondes avant que la batterie cesse de se vider : ce premier
+      // relevé ne dit rien du chargeur
+      if (this.snapshot && !this.snapshot.power?.onAC) next.power.drainW = null;
       const events = this.snapshot ? Core.diff(this.snapshot, next) : [];
-      this.snapshot = next;
-      if (events.length) {
-        this.history = events.concat(this.history).slice(0, HISTORY_MAX);
-        this.#saveHistory();
+      for (const e of events) {
+        const i = this.leaving.indexOf(e.id);
+        if (i === -1) continue;
+        this.leaving.splice(i, 1);
+        if (e.type === 'removed') e.quiet = true;
       }
-      this.emit('snapshot', { snapshot: next, events, ...(moved ? { prefs: this.prefs } : {}) });
+      // Chargeur trop faible, déconnexions à répétition, nouveau clavier
+      const { alerts, known } = this.watch.step(next, events, this.settings.keyboards, Date.now());
+      delete next.keyboards;   // identifiants complets : pour le moteur seulement
+      if (known) { this.settings.keyboards = known; this.#saveSettings(); }
+      for (const k of this.hidden) if (!next.advice.some(a => a.key === k)) this.hidden.delete(k);   // épisode terminé
+      for (const a of alerts) this.log.write(`alerte : ${a.kind} ${a.cause || ''}`.trim());           // jamais de nom d'appareil
+      const rewritten = this.#record(events, alerts, next.generatedAt);
+      this.snapshot = next;
+      this.emit('snapshot', { snapshot: next, events, alerts, ...(moved ? { prefs: this.prefs } : {}), ...(rewritten ? { history: this.history } : {}) });
       return next;
     }).finally(() => {
       this.inflight = null;
       if (this.again) { this.again = false; this.refresh().catch(() => {}); }
     });
     return this.inflight;
+  }
+
+  // Ajoute les événements au journal. Un appareil qui se déconnecte sans arrêt n'y laisse que deux lignes, le constat et
+  // son dernier état : sans cela, il chasserait tout le reste. Vrai si le journal a changé autrement que par des ajouts.
+  #record(events, alerts, time) {
+    const loose = alerts.filter(a => a.kind === 'loose').map(a => events.find(e => e.id === a.deviceId)).filter(Boolean)
+      .map(({ flap: _episode, ...e }) => ({ ...e, type: 'loose', time }));
+    const lines = [...events, ...loose];
+    if (!lines.length) return false;
+    const before = this.history.length;
+    for (const e of events) if (e.flap) this.history = this.history.filter(h => h.id !== e.id || h.flap !== e.flap);
+    const rewritten = loose.length > 0 || this.history.length !== before;
+    this.history = lines.concat(this.history).slice(0, HISTORY_MAX);
+    const now = Date.now(), since = now - this.historySaved;
+    if (!lines.every(e => e.flap) || since < 0 || since >= FLAP_SAVE) { this.#saveHistory(); this.historySaved = now; }
+    return rewritten;
   }
 
   static diff(prev, next) {
@@ -415,6 +449,7 @@ class Core extends EventEmitter {
   // Windows ne donne ni la puissance du chargeur (saisie par l'utilisateur) ni la consommation du PC sur
   // secteur : on retient les consommations mesurées sur batterie pour l'estimer.
   #enrichPower(p, record = true) {
+    if (p.wear) { Object.assign(p, Alerts.wear(p.wear)); delete p.wear; }   // santé et cycles de la batterie
     const draws = this.settings.draws;
     const last = draws[draws.length - 1];
     if (record && !p.onAC && p.drawW > 0 && (!last || Date.now() - last.at >= DRAW_EVERY)) {
@@ -450,7 +485,7 @@ class Core extends EventEmitter {
 
   // ---------------------------------------------------------------- préférences, noms, éjection
   get prefs() {
-    const { names, muted, dismissed } = this.settings;
+    const { names, muted } = this.settings, dismissed = [...this.settings.dismissed, ...this.hidden];
     const outputs = Object.fromEntries(Object.entries(this.settings.outputs).filter(([, o]) => o.user).map(([k, o]) => [k, o.to]));
     return { ...Object.fromEntries(Object.keys(PREFS).map(k => [k, this.settings[k]])), names, muted, dismissed, outputs };
   }
@@ -540,19 +575,28 @@ class Core extends EventEmitter {
     return this.prefs;
   }
   setMuted(id, on) { return this.#toggle('muted', id, !!on); }        // plus de notification pour cet appareil
-  dismissAdvice(key) { return this.#toggle('dismissed', key, true); } // conseil masqué
-  restoreAdvice() { this.settings.dismissed = []; this.#saveSettings(); return this.prefs; }
+  // Conseil masqué. Un constat passager (déconnexions, nouveau clavier) ne l'est que pour cette fois.
+  dismissAdvice(key) {
+    if (!/^(loose|keyboard):/.test(key)) return this.#toggle('dismissed', key, true);
+    if (this.snapshot?.advice?.some(a => a.key === key)) this.hidden.add(key);
+    return this.prefs;
+  }
+  restoreAdvice() { this.hidden.clear(); this.settings.dismissed = []; this.#saveSettings(); return this.prefs; }
+  /** Conseil affiché : réglage correspondant actif, conseil pas masqué */
+  shown(a) {
+    return (a.kind === 'keyboard' ? this.settings.keyboardAlert : this.settings.advice) && !this.settings.dismissed.includes(a.key) && !this.hidden.has(a.key);
+  }
 
   // Appareil sans numéro de série branché sur une autre prise : son surnom et son silence le suivent. Seulement sans
   // ambiguïté : un seul appareil de ce modèle branché, encore inconnu à cette place, et un seul réglage pour ce modèle.
   #followMoved(snap) {
     const present = new Map();
     for (const d of snap.devices) {
-      const m = unserializedModel(d.id);
+      const m = Alerts.unserializedModel(d.id);
       if (m) present.set(m, [...(present.get(m) || []), d.id]);
     }
     const former = (keys, model, id) => {
-      const same = keys.filter(k => unserializedModel(k) === model);
+      const same = keys.filter(k => Alerts.unserializedModel(k) === model);
       return same.length === 1 && same[0] !== id ? same[0] : null;
     };
     let moved = false;
@@ -584,18 +628,35 @@ class Core extends EventEmitter {
   }
 
   /**
+   * Disques à proposer dans le menu de l'icône, avec leurs lettres (« E: ») : un seul par appareil USB (un lecteur de cartes
+   * en montre plusieurs, éjectés ensemble).
+   */
+  drives() {
+    const out = new Map();
+    for (const d of (this.snapshot?.devices || []).filter(ejectable)) {
+      const letters = (d.info || []).filter(([k, v]) => k === 'volume' && v?.letter).map(([, v]) => v.letter);
+      if (out.has(d.eject)) out.get(d.eject).letters.push(...letters);
+      else out.set(d.eject, { device: d, letters });
+    }
+    return [...out.values()];
+  }
+
+  /**
    * Éjecte un disque USB de l'instantané courant. L'interface ne donne que l'identifiant de l'appareil :
    * l'appareil USB réellement éjecté vient du collecteur, jamais d'ailleurs.
    * @returns {{ ok: boolean, code: number, veto: number, vetoName: string }}
    */
   async eject(id) {
     const d = this.snapshot?.devices.find(x => x.id === id);
-    if (!d || d.category !== 'storage' || typeof d.eject !== 'string' || !/^USB\\[^\r\n]{1,500}$/i.test(d.eject)) throw fail('eject-unknown');
+    if (!d || !ejectable(d)) throw fail('eject-unknown');
     const r = await this.#ask('eject ' + Buffer.from(d.eject, 'utf8').toString('base64'));
     if (!r || typeof r !== 'object' || r.error) throw fail('collector-unreadable');
     // Le disque disparaît : on n'attend pas l'événement Windows pour mettre l'affichage à jour
     this.log.write(`éjection : code ${Number(r.code)}, refus ${Number(r.veto) || 0}`);
-    if (r.code === 0) this.#later(() => this.refresh().catch(() => {}), 600);
+    if (r.code === 0) {
+      this.leaving = (this.snapshot?.devices || []).filter(x => x.eject === d.eject).map(x => x.id);
+      this.#later(() => this.refresh().catch(() => {}), 600);
+    }
     return { ok: r.code === 0, code: Number(r.code), veto: Number(r.veto) || 0, vetoName: String(r.vetoName || '') };
   }
 

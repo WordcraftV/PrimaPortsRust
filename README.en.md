@@ -33,11 +33,12 @@ window: one glance tells you **which port is in use, by what, at what speed and 
 - **Live network**: every connection (Ethernet, Wi‑Fi, 4G/5G, phone tethering over USB or Bluetooth) with its received and sent throughput, updated every second, and a one-minute graph in its details. For Wi‑Fi: network name, signal, standard (Wi‑Fi 5, 6, 6E, 7), band and channel.
 - **Docks**: a USB‑C dock (Lenovo, Dell, HP, generic…), USB dock (DisplayLink) or Thunderbolt dock shows up as a single device, with its displays, its Ethernet and whatever is plugged into it listed underneath. One notification when it is plugged in or unplugged.
 - **Connected devices**: mice, keyboards, USB drives and disks, displays, headsets, phones… with the exact port, the negotiated speed (12 Mbit/s, 480 Mbit/s, 5 Gbit/s…) and the power each USB device requests.
-- **Tips**: PrimaPorts flags a device running slower than it could (SSD on a USB 2 port, slow hub or cable) and suggests a faster free port, and a port asked for more power than it guarantees (unpowered hub full of drives).
+- **Tips**: PrimaPorts flags a device running slower than it could (SSD on a USB 2 port, slow hub or cable) and suggests a faster free port, a port asked for more power than it guarantees (unpowered hub full of drives), a display set below its resolution or refresh rate, a charger that is too weak (the battery drains although the PC is plugged in) and a device that keeps disconnecting (loose connection, damaged cable, low battery): a single tip instead of a shower of notifications.
+- **New keyboard**: a rigged USB stick can pass itself off as a keyboard and type on your behalf. PrimaPorts warns you when a device never seen on this PC shows up as a keyboard, without blocking anything.
 - **PC map**: place each port once on the side of the PC where it is (drag and drop or keyboard); free and used ports are easy to spot, and tips say "on the right", "at the back"…
-- **Your devices**: rename them ("Photo drive"), silence a chatty device, safely eject a USB drive from its details (PrimaPorts tells you which program is blocking, if any).
+- **Your devices**: rename them ("Photo drive"), silence a chatty device, safely eject a USB drive from its details or by right-clicking the tray icon (PrimaPorts tells you which program is blocking, if any).
 - **Bluetooth**: only devices that are actually connected are shown, with their battery level when they report it.
-- **Power**: power drawn from the charger, battery charging rate, PC consumption measured on battery, battery capacity and voltage.
+- **Power**: power drawn from the charger, battery charging rate, PC consumption measured on battery, battery capacity, voltage, health (what is left of the original capacity) and charge cycles.
 - **Real time**: a device appears as soon as it is plugged in and disappears as soon as it is removed. The activity log keeps track of every connection, with search, filter and export.
 - **Unobtrusive**: closing the window sends it to the system tray. PrimaPorts keeps watching and shows a Windows notification for every connection.
 - **Your style**: six ready-made styles (Prima, Office, Neon, Retro, Candy, Night) or fine-tuning: light, dark or automatic mode, 8 accent colors or any color, 4 ambiances, 4 icon packs (Outline, Duo, Colors, Emoji), 4 logos (also used for the tray icon), corners, density and font.
@@ -75,15 +76,16 @@ window: one glance tells you **which port is in use, by what, at what speed and 
 | Switch between English and French | **FR / EN** button, top right |
 | Change style, colors, icons or logo | Palette button, top right, or **…** menu → *Customize appearance* |
 | Rename, silence notifications, eject | Device details (click its row) |
+| Eject a drive without opening the window | Right-click the tray icon → *Eject…* |
 | Place ports on the PC map | "PC ports" → map button → *Arrange* |
-| Notifications, tips, shortcut, startup | **…** menu → *Settings* (or `Ctrl ,`) |
+| Notifications, tips, security, shortcut, startup | **…** menu → *Settings* (or `Ctrl ,`) |
 | Export | **…** menu, top right |
 | Rescan · Search · Zoom | `F5` · `Ctrl K` · `Ctrl +` / `Ctrl -` / `Ctrl 0` |
 | Actually quit | Right-click the tray icon → *Quit* |
 
 ## Privacy
 
-PrimaPorts runs **entirely offline**: no internet connection, no telemetry, no account.
+PrimaPorts runs **entirely offline**: no internet connection, no telemetry, no account. Electron's web engine is set up so that it cannot find any server, and an automatic check verifies it for every version.
 
 **Wi‑Fi**: Windows 11 (24H2 and later) only shares the network name and signal with apps allowed to use location. PrimaPorts only asks for them when you click "Show name and signal" in the Wi‑Fi details, and never reads your position.
 
@@ -112,6 +114,10 @@ Before sharing an export on a forum, tick **Anonymous exports** in the **…** m
 - Windows does not report the power exchanged over USB Power Delivery. For a portable display powered by the PC, **Measure its consumption** in its details measures it on battery (PC consumption with the display, then without): an indicative value, remembered for that display model.
 - A dock is recognized by what it contains beyond a plain hub (a "Billboard" device for video, a network adapter, a DisplayLink adapter). A Thunderbolt 3 dock has its own USB controller: PrimaPorts no longer counts its ports as the PC's, but cannot always tell which Thunderbolt port of the PC it is plugged into. Windows does not say whether the dock is charging the PC.
 - Speed tips rely on what Windows knows about the device (read from its USB descriptors). Power tips compare the declared maximum with what a port guarantees (2.5 W on USB 2, 4.5 W on USB 3, 7.5 W on USB‑C): many ports supply more, hence the cautious wording.
+- **Charger too weak**: the tip waits until the battery has been draining for at least five minutes and has lost 1% of its capacity; a short peak does not trigger it. If you limited charging in the manufacturer's settings, the PC may use the battery on purpose: hide the tip.
+- **Keeps disconnecting**: three returns within thirty seconds on the same port, in ten minutes. The device's notifications are then paused and the activity only keeps its latest state, until ten quiet minutes have passed.
+- **New keyboard**: many mice, wireless receivers and security keys also show up as a keyboard; each one is announced only once. Those already plugged in on first launch are assumed to be yours. PrimaPorts can neither stop a device from typing, nor recognize a rigged stick that copies the exact identity of a known keyboard that is currently unplugged.
+- Health and cycles come from the battery itself: some laptops do not report them, and nothing is shown then.
 - Live throughput is only measured while the window is open (one read of the Windows counters per second): with the window closed, nothing runs. Wi‑Fi and 4G/5G trigger neither notifications nor history entries, since they connect on their own (waking from sleep, changing networks). The Wi‑Fi network name is removed from anonymous exports.
 - When in doubt, the JSON export (**…** menu) includes a `diagnostic` section with raw port and display data.
 

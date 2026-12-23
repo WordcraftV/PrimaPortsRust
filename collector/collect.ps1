@@ -141,6 +141,7 @@ function Set-UsbInfo($Device, $Att) {
 }
 
 # ---------------------------------------------------------------- Appareils USB
+$keyboards = New-Object System.Collections.Generic.List[object]
 $generic = '^(Périphérique USB composite|USB Composite Device|Périphérique d.entrée USB|USB Input Device|Périphérique HID|HID-compliant|Périphérique conforme aux|Périphérique clavier PIH|HID Keyboard Device|Souris HID|HID-compliant mouse|Périphérique USB|Generic USB)'
 foreach ($r in $all) {
     if ($r.InstanceId -notmatch '^USB\\VID_([0-9A-F]{4})&PID_([0-9A-F]{4})\\') { continue }
@@ -153,6 +154,13 @@ foreach ($r in $all) {
 
     $kids = @(Get-Descendants $r)
     $classes = @($kids | ForEach-Object { $_.Class }) + $r.Class
+    $name = if ($r.Class -eq 'USB' -or -not $r.Name) { $r.BusDesc } else { $r.Name }
+    if (-not $name -or $name -match $generic) {
+        $better = @($kids) + $r | Where-Object { $_.Name -and $_.Name -notmatch $generic } | Select-Object -First 1
+        $name = if ($better) { $better.Name } elseif ($r.BusDesc) { $r.BusDesc } else { $r.Name }
+    }
+    # Peut taper au clavier. Avant le tri qui suit : une clé piégée peut être à la fois carte réseau, disque et clavier
+    if ($classes -contains 'Keyboard') { $keyboards.Add([ordered]@{ id = $r.InstanceId; name = "$name".Trim() }) }
     if ($classes -contains 'Net' -and $classes -notcontains 'Bluetooth') { continue }   # traité dans la section Réseau
     $cat = 'usb'
     if ($classes -contains 'WPD') { $cat = 'phone' }
@@ -168,11 +176,6 @@ foreach ($r in $all) {
     elseif ($classes -contains 'Bluetooth') { $cat = 'network' }
     elseif ($classes -contains 'Printer') { $cat = 'printer' }
 
-    $name = if ($r.Class -eq 'USB' -or -not $r.Name) { $r.BusDesc } else { $r.Name }
-    if (-not $name -or $name -match $generic) {
-        $better = @($kids) + $r | Where-Object { $_.Name -and $_.Name -notmatch $generic } | Select-Object -First 1
-        $name = if ($better) { $better.Name } elseif ($r.BusDesc) { $r.BusDesc } else { $r.Name }
-    }
     $vendor = $VENDORS[$vid]; if (-not $vendor -and $r.Manufacturer -notmatch '^\(|Standard|Microsoft') { $vendor = $r.Manufacturer }
     # Fonctions de l'appareil (les sorties audio ont leur propre ligne « Audio »)
     $functions = (@($kids | Where-Object { $_.Name -and $_.Name -ne $name -and $_.Class -notin 'USB', 'HIDClass', 'AudioEndpoint' } | ForEach-Object { $_.Name } | Select-Object -Unique) -join ', ')
@@ -414,7 +417,10 @@ $st = [pscustomobject]@{
 }
 $fullMWh = (Get-CimInstance -Namespace root\wmi BatteryFullChargedCapacity | Measure-Object FullChargedCapacity -Sum).Sum
 $chargeW = if ($st.Charging -and $st.ChargeRate) { [math]::Round($st.ChargeRate / 1000, 1) } else { $null }
-$drawW = if (-not $onAC -and $st.DischargeRate) { [math]::Round($st.DischargeRate / 1000, 1) } else { $null }
+$outW = if ($st.DischargeRate) { [math]::Round($st.DischargeRate / 1000, 1) } else { $null }
+$drawW = if (-not $onAC) { $outW }
+$drainW = if ($onAC -and -not $st.Charging) { $outW }
+$wear = @(if ($hasBattery) { try { [PrimaPorts.Batteries]::Read() | ForEach-Object { [ordered]@{ full = $_.Full; design = $_.Design; cycles = $_.Cycles; backup = $_.Backup } } } catch { } })
 $usbW = 0.0; foreach ($x in $devices) { if ($null -ne $x.watts -and -not $x.poweredByHub) { $usbW += $x.watts } }
 
 if ($onAC) {
@@ -429,6 +435,8 @@ $powerInfo = [ordered]@{
     charging = [bool]$st.Charging
     chargeW = $chargeW                     # énergie qui entre dans la batterie
     drawW = $drawW                         # consommation totale du PC (mesurable sur batterie uniquement)
+    drainW = $drainW                       # énergie qui sort de la batterie alors que le PC est branché : chargeur trop faible
+    wear = $wear                           # usure de chaque batterie, brute (l'application en tire la santé et les cycles)
     voltage = $(if ($st.Voltage) { [math]::Round($st.Voltage / 1000, 2) } else { $null })
     capacityWh = $(if ($fullMWh) { [math]::Round($fullMWh / 1000, 1) } else { $null })
     remainingWh = $(if ($st.RemainingCapacity) { [math]::Round($st.RemainingCapacity / 1000, 1) } else { $null })
@@ -449,6 +457,7 @@ if (-not $global:PP_Computer) {
     devices     = $devices
     ports       = $connectors
     power       = $powerInfo
+    keyboards   = $keyboards   # pour l'application seulement : retirés de l'instantané
     # Données brutes pour comprendre un cas non reconnu (export JSON)
     diagnostic  = [ordered]@{
         lanes    = @($lanes | ForEach-Object { [ordered]@{

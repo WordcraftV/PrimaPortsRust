@@ -21,11 +21,15 @@ if (app.isPackaged && ['remote-debugging-port', 'remote-debugging-pipe', 'inspec
   app.exit(1);
   return;
 }
+// Hors ligne pour de bon : le moteur web ne trouve aucun serveur, quel qu'il soit. Sans cela, il télécharge au premier
+// lancement un dictionnaire d'orthographe chez Google, même quand la correction est désactivée.
+app.commandLine.appendSwitch('host-rules', 'MAP * ~NOTFOUND');
 if (!app.requestSingleInstanceLock()) { app.quit(); return; }
 app.setAppUserModelId('fr.primatoria.primaports');
 Menu.setApplicationMenu(null);
 
 let win, tray, core, quitting = false, toldAboutTray = false, lastBlur = 0;
+let trayMenu = '';             // contenu du menu de l'icône en place
 let colors = THEMES.light;     // fond et texte de la barre de titre (suivent l'apparence choisie)
 let appIcon = null;            // logo choisi dans « Personnaliser » (null : icônes d'origine)
 let L = I18N.create('fr');   // textes de la langue courante (menu de l'icône, notifications)
@@ -211,14 +215,33 @@ function updateTrayMenu() {
   if (!tray) return;
   const n = core?.snapshot?.devices.length;
   if (n != null) tray.setToolTip(L.t(n > 1 ? 'tray.tooltipMany' : 'tray.tooltip', { n }));
+  // Dans un menu Windows, « & » souligne la lettre suivante : doublé, il s'affiche tel quel
+  const drives = (core?.drives() || []).map(({ device: d, letters }) => {
+    const name = L.deviceName(d) + (letters.length ? ` (${letters.join(' ')})` : '');
+    return { label: L.t('tray.eject', { name }).replace(/&/g, '&&'), click: () => ejectDrive(d) };
+  });
+  // Même menu : on ne le remplace pas, il est peut-être ouvert
+  const same = JSON.stringify([L.lang, openAtLogin(), core?.drives().map(x => [x.device.id, x.letters]), drives.map(x => x.label)]);
+  if (same === trayMenu) return;
+  trayMenu = same;
   tray.setContextMenu(Menu.buildFromTemplate([
     { label: L.t('tray.open'), click: showWindow },
     { label: L.t('tray.refresh'), click: () => core.refresh().catch(() => {}) },
     { type: 'separator' },
+    ...drives, ...(drives.length ? [{ type: 'separator' }] : []),
     { label: L.t('tray.login'), type: 'checkbox', checked: openAtLogin(), click: m => setOpenAtLogin(m.checked) },
     { type: 'separator' },
     { label: L.t('tray.quit'), click: () => { quitting = true; app.quit(); } },
   ]));
+}
+
+// Éjecte un disque sans ouvrir la fenêtre ; le résultat est dit par une notification, même si les autres sont coupées :
+// l'utilisateur attend de savoir s'il peut débrancher.
+async function ejectDrive(d) {
+  const name = L.deviceName(d);
+  const r = await core.eject(d.id).catch(e => ({ ok: false, code: e.code === 'eject-unknown' ? 13 : 0, veto: 0 }));
+  const { title, text } = L.ejected(name, r);
+  notify(title, r.ok ? text : `${name} : ${text}`);
 }
 
 const openAtLogin = () => app.getLoginItemSettings(LOGIN_ITEM).openAtLogin;
@@ -228,16 +251,21 @@ function setOpenAtLogin(on) {
   return openAtLogin();
 }
 
-// Branchements à signaler, selon les réglages : appareils silencieux ignorés ; un appareil ralenti ou une prise
-// trop sollicitée ajoute son conseil (ou le notifie seul si les branchements ne sont pas notifiés).
-function notifyEvents({ snapshot, events }) {
+// Ce qui mérite une notification, selon les réglages. Les conseils apparus à l'instant d'abord (chargeur trop faible,
+// déconnexions à répétition, nouveau clavier), puis les branchements : appareils silencieux ignorés ; un appareil ralenti ou
+// une prise trop sollicitée ajoute son conseil (ou le notifie seul si les branchements ne sont pas notifiés).
+function notifyNews({ snapshot, events, alerts = [] }) {
   const p = core.settings;
   if (!p.notify) return;
-  const advice = p.advice && p.notifyAdvice ? (snapshot.advice || []).filter(a => !p.dismissed.includes(a.key)) : [];
+  const advice = p.notifyAdvice ? (snapshot.advice || []).filter(a => a.kind !== 'keyboard' && core.shown(a)) : [];
+  const alerted = alerts.filter(a => (p.notifyAdvice || a.kind === 'keyboard') && core.shown(a) && !p.muted.includes(a.deviceId));
+  for (const a of alerted) { const { title, text } = L.advice(a, snapshot); notify(title, text); }
+  // Appareil instable ou éjecté à la demande ; nouveau clavier déjà annoncé
+  const told = e => e.quiet || alerted.some(a => a.kind === 'keyboard' && a.deviceId === e.id);
   // Station d'accueil branchée ou débranchée : une seule notification, pas une par appareil qu'elle porte
   const docks = events.filter(x => x.category === 'dock');
   const inDock = e => docks.some(k => k.id === e.dock && k.type === e.type);
-  for (const e of events.filter(x => !p.muted.includes(x.id) && !inDock(x)).slice(0, 3)) {
+  for (const e of events.filter(x => !p.muted.includes(x.id) && !told(x) && !inDock(x)).slice(0, 3)) {
     const d = e.type === 'added' && snapshot.devices.find(x => x.id === e.id);
     const a = d && advice.find(x => x.deviceId === d.id || (x.kind === 'power' && x.portRef === d.portRef));
     const tip = a ? L.advice(a, snapshot) : null;
@@ -260,7 +288,7 @@ function initCore() {
     win?.webContents.send('snapshot', payload);
     updateTrayMenu();
     // Notification Windows quand la fenêtre n'est pas sous les yeux
-    if (!win?.isVisible() || !win.isFocused()) notifyEvents(payload);
+    if (!win?.isVisible() || !win.isFocused()) notifyNews(payload);
   });
   core.log.write(`démarrage ${app.getVersion()} · Windows ${require('os').release()}${START_HIDDEN ? ' · caché' : ''}`);
   if (!core.log.clean) core.log.write("la session précédente ne s'est pas terminée normalement (plantage, processus arrêté ou extinction de Windows)");
