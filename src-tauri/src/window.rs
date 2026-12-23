@@ -309,8 +309,8 @@ fn create(app: &AppHandle, attempt: u32) {
     });
 }
 
-/// WebView2 refuse d'ouvrir un moteur web tant que le précédent, lancé avec d'autres options, n'a pas fini de s'arrêter :
-/// cela dure quelques secondes, juste après une mise à jour de PrimaPorts. On réessaie, sauf si l'utilisateur l'a déjà fait.
+/// WebView2 peut refuser la fenêtre un instant, par exemple si un moteur web lancé avec d'autres options tourne encore. On
+/// réessaie, sauf si l'utilisateur l'a déjà fait.
 fn retry(app: &AppHandle, attempt: u32, error: &str) {
     if attempt == 1 || attempt >= ATTEMPTS {
         log::write(&format!("fenêtre impossible à créer (WebView2 ?), essai {attempt} : {error}"));

@@ -7,8 +7,8 @@
   - Relance juste après un arrêt brutal, quand le moteur web du lancement précédent tourne peut-être encore.
   - Journal technique : ni le nom de l'utilisateur, ni celui du PC.
   - Hors ligne : PrimaPorts ne cherche ni ne joint aucun serveur, et WebView2 non plus.
-  - Mise à jour : la version précédente, arrêtée à l'instant, laisse un moteur web dont les options peuvent différer. WebView2
-    refuse alors la fenêtre tant qu'il est là.
+  - Mise à jour : la fenêtre s'ouvre, même si le moteur web de la version précédente, aux options parfois différentes, tourne
+    encore.
   Toutes les étapes sont menées, même si l'une d'elles échoue ; le contrôle échoue à la fin.
     pwsh tools/check-portable.ps1 -Exe PrimaPorts-2.5.1-portable.exe -Setup PrimaPorts-Setup-2.5.1.exe -Control primaports-collect.exe
 #>
