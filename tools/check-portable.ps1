@@ -17,9 +17,12 @@ $system = "$env:SystemRoot\System32"; $old = "$env:APPDATA\PrimaPorts"; $new = "
 function New-Folder([string]$Name) { (New-Item -ItemType Directory -Force (Join-Path $env:RUNNER_TEMP $Name)).FullName }
 
 $failed = @(); $normal = @()
-function Test-Step([string]$Name, [scriptblock]$Body) {
+function Test-Step([string]$Name, [scriptblock]$Body, [switch]$Info) {
     try { $detail = & $Body; "OK     $Name$(if ($detail) { " : $detail" })" }
-    catch { $script:failed += $Name; "ÉCHEC  $Name : $($_.Exception.Message)" }
+    catch {
+        if ($Info) { return "INFO   $Name : $($_.Exception.Message)" }   # relevé pour information, sans conséquence
+        $script:failed += $Name; "ÉCHEC  $Name : $($_.Exception.Message)"
+    }
 }
 
 # ---------------------------------------------------------------- lancer et arrêter PrimaPorts
@@ -170,15 +173,70 @@ Test-Step 'Journal anonyme' {
     $log | Out-Host
     if ($log -match [regex]::Escape($env:USERNAME) -or $log -match [regex]::Escape($env:COMPUTERNAME)) { throw "nom de l'utilisateur ou du PC" }
 }
-# Pour information : PrimaPorts ne demande rien sur Internet, mais WebView2, composant de Windows, peut le faire de lui-même
-Test-Step 'Adresses demandées par WebView2' {
-    $net = Join-Path $env:RUNNER_TEMP 'reseau.json'
-    $env:WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS = "--log-net-log=$net"
-    try { [void](Get-Loaded $Exe) } finally { Remove-Item Env:WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS }
-    Start-Sleep 5
-    Stop-App
-    if (-not (Test-Path $net)) { return 'journal réseau absent' }
-    $hosts = [regex]::Matches([IO.File]::ReadAllText($net), 'https?://([^/"\\:]+)') | ForEach-Object { $_.Groups[1].Value } | Where-Object { $_ -notlike '*.localhost' } | Sort-Object -Unique
-    if ($hosts) { $hosts -join ', ' } else { 'aucune' }
+# ---------------------------------------------------------------- Internet
+# PrimaPorts ne demande rien sur Internet, mais WebView2, composant de Windows, peut le faire de lui-même : voici quoi.
+
+# Ce que raconte un journal réseau de Chromium : un événement par ligne, dont les types sont définis sur la première
+function Read-NetLog([string]$File) {
+    if (-not (Test-Path $File)) { throw 'journal réseau absent' }
+    $lines = [IO.File]::ReadAllLines($File)
+    $types = ($lines[0].TrimEnd(',') + '}' | ConvertFrom-Json -AsHashtable).constants.logEventTypes
+    $wanted = 'URL_REQUEST_START_JOB', 'HOST_RESOLVER_SYSTEM_TASK', 'HOST_RESOLVER_DNS_TASK', 'TCP_CONNECT_ATTEMPT', 'SOCKET_BYTES_SENT', 'SOCKET_BYTES_RECEIVED', 'UDP_BYTES_SENT', 'UDP_BYTES_RECEIVED'
+    $names = @{}; foreach ($w in $wanted) { if ($null -eq $types[$w]) { throw "journal réseau illisible : « $w » absent" }; $names[[int]$types[$w]] = $w }
+    $r = @{ Asked = @(); Looked = 0; Reached = @(); Sent = 0; Received = 0 }
+    foreach ($line in $lines | Select-Object -Skip 2) {
+        if ($line -notmatch '"type":(\d+)\}[,\]]*$') { continue }   # la fin manque si WebView2 a été arrêté de force
+        $name = $names[[int]$Matches[1]]
+        if (-not $name) { continue }
+        $p = ($line.TrimEnd(',', ']') | ConvertFrom-Json -AsHashtable).params
+        switch -Regex ($name) {
+            '^URL' { if ($p.url) { $r.Asked += $p.url } }
+            '^HOST' { $r.Looked++ }
+            '^TCP' { if ($p.address) { $r.Reached += $p.address } }
+            'SENT$' { $r.Sent += $p.byte_count }
+            'RECEIVED$' { $r.Received += $p.byte_count }
+        }
+    }
+    $r
 }
+
+# Ce journal est demandé par le registre de la machine
+$policy = 'HKEY_LOCAL_MACHINE\SOFTWARE\Policies\Microsoft\Edge\WebView2\AdditionalBrowserArguments'
+function Get-Traffic([string]$Name, [int]$Seconds, [string]$Options) {
+    $net = Join-Path $env:RUNNER_TEMP "$Name.json"
+    Stop-App
+    Remove-Item "$env:LOCALAPPDATA\fr.primatoria.primaports" -Recurse -Force -ErrorAction SilentlyContinue   # moteur web comme au premier jour
+    [Microsoft.Win32.Registry]::SetValue($policy, '*', "--log-net-log=$net $Options".Trim())
+    $clock = [Diagnostics.Stopwatch]::StartNew(); $seen = @{}
+    [void](Get-Loaded $Exe)
+    $main = (Get-WebView | Where-Object { $_.CommandLine -notlike '*--type=*' }).CommandLine
+    Write-Host "       lancé avec : $($main -replace '^.*msedgewebview2\.exe"?\s*')"
+    if ($main -notlike '*--log-net-log=*') { throw 'option non transmise à WebView2' }
+    while ($clock.Elapsed.TotalSeconds -lt $Seconds) {
+        $ids = @((Get-WebView).ProcessId)
+        Get-NetTCPConnection -ErrorAction SilentlyContinue | Where-Object { $_.OwningProcess -in $ids -and $_.RemoteAddress -notin '0.0.0.0', '::', '127.0.0.1', '::1' } | ForEach-Object { $seen["$($_.RemoteAddress):$($_.RemotePort)"] = 1 }
+        Start-Sleep -Milliseconds 400
+    }
+    Stop-App
+    $r = Read-NetLog $net
+    $r.Asked | ForEach-Object { $_.Substring(0, [Math]::Min(230, $_.Length)) } | Group-Object | Sort-Object Name | ForEach-Object { Write-Host "       demandé $($_.Count) fois : $($_.Name)" }
+    Write-Host "       serveurs joints : $(($r.Reached | Sort-Object -Unique) -join ', ') · vus par Windows : $(($seen.Keys | Sort-Object) -join ', ')"
+    "$($r.Asked.Count) demandes, $($r.Looked) recherches de serveur, $($r.Reached.Count) connexions, $($r.Sent) octets envoyés, $($r.Received) reçus"
+}
+Test-Step -Info 'Option par variable d''environnement' {
+    $env:WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS = '--primaports-essai'
+    try { [void](Get-Loaded $Exe) } finally { Remove-Item Env:WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS }
+    if ((Get-WebView).CommandLine -like '*--primaports-essai*') { 'transmise' } else { 'ignorée' }
+}
+Test-Step -Info 'WebView2 tel quel, trois minutes' { Get-Traffic 'tel-quel' 180 }
+Test-Step -Info 'WebView2 coupé d''Internet, trois minutes' { Get-Traffic 'coupe' 180 '--host-rules="MAP * ~NOTFOUND"' }
+Test-Step -Info 'Relance aussitôt, avec d''autres options' {
+    [void](Get-Loaded $Exe)          # encore coupé d'Internet
+    Stop-App -Now
+    Remove-Item "Registry::$policy" -Recurse -Force
+    $left = @(Get-WebView).Count
+    [void](Get-Loaded $Exe)          # le moteur web précédent, aux options différentes, est encore là
+    "$left processus du moteur web encore là"
+}
+Stop-App
 if ($failed) { throw "En échec : $($failed -join ' ; ')" }
