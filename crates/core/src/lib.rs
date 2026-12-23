@@ -1,5 +1,6 @@
 //! PrimaPorts — cœur de l'application : collecte native (Windows), rapprochement des prises, conseils,
 //! réglages et journal. Tout ce qui ne dépend pas de Windows est testé sur n'importe quel système.
+pub mod alerts;
 pub mod decode;
 pub mod edid;
 pub mod engine;

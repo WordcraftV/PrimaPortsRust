@@ -78,10 +78,28 @@ pub struct Battery {
     pub voltage_mv: Option<u32>,
     pub remaining_mwh: Option<u32>,
     pub full_mwh: Option<u32>,
+    /// Capacité pleine et capacité d'origine (mWh), quand la batterie donne les deux
+    pub wear: Option<(u32, u32)>,
+    /// Cycles de charge comptés par la batterie
+    pub cycles: Option<u32>,
+}
+
+impl Battery {
+    /// Ce qu'il reste de la capacité d'origine, en %. Neuve, une batterie dépasse souvent un peu sa capacité annoncée.
+    /// Au-delà, ou presque à zéro : le fabricant a mal rempli ces valeurs, mieux vaut ne rien dire.
+    pub fn health(&self) -> Option<i64> {
+        let (full, design) = self.wear?;
+        let p = (100.0 * full as f64 / design as f64).round();
+        (5.0..=130.0).contains(&p).then_some(p.min(100.0) as i64)
+    }
+}
+/// Beaucoup de portables ne comptent pas les cycles et répondent zéro, ou une valeur absurde
+pub fn cycles(n: u32) -> Option<u32> {
+    (1..=9_999).contains(&n).then_some(n)
 }
 
 /// Toutes les batteries du PC vues comme une seule (certains portables en ont deux) : énergies et puissances
-/// s'additionnent ; la tension est celle de la batterie qui travaille.
+/// s'additionnent ; la tension est celle de la batterie qui travaille, les cycles ceux de la plus sollicitée.
 pub fn merge_batteries(mut all: Vec<Battery>) -> Option<Battery> {
     if all.iter().any(|b| !b.backup) {
         all.retain(|b| !b.backup);
@@ -95,6 +113,8 @@ pub fn merge_batteries(mut all: Vec<Battery>) -> Option<Battery> {
         voltage_mv: working.voltage_mv,
         remaining_mwh: sum(|b| b.remaining_mwh),
         full_mwh: sum(|b| b.full_mwh),
+        wear: all.iter().filter_map(|b| b.wear).reduce(|a, b| (a.0.saturating_add(b.0), a.1.saturating_add(b.1))),
+        cycles: all.iter().filter_map(|b| b.cycles).max(),
     })
 }
 
@@ -144,5 +164,21 @@ mod tests {
         assert_eq!(merge_batteries(vec![ups.clone(), a.clone()]), Some(a), "l'onduleur ne s'ajoute pas à la batterie du portable");
         assert_eq!(merge_batteries(vec![ups.clone()]), Some(ups));
         assert_eq!(merge_batteries(vec![]), None);
+    }
+
+    #[test]
+    fn sante_de_la_batterie() {
+        let b = |full, design| Battery { wear: Some((full, design)), ..Default::default() };
+        assert_eq!(b(43_500, 50_000).health(), Some(87));
+        assert_eq!(b(51_200, 50_000).health(), Some(100), "neuve : un peu au-dessus de la capacité annoncée");
+        for (full, design) in [(50_000, 0), (0, 50_000), (50_000, 5_000), (400, 50_000), (0, 0)] {
+            assert_eq!(b(full, design).health(), None, "{full} / {design}");
+        }
+        assert_eq!(Battery::default().health(), None);
+        assert_eq!((cycles(0), cycles(312), cycles(65_535), cycles(u32::MAX)), (None, Some(312), None, None));
+        // Deux batteries : l'usure se calcule sur leurs capacités réunies ; celle qui ne dit pas la sienne ne compte pas
+        let mute = Battery { full_mwh: Some(20_000), ..Default::default() };
+        let m = merge_batteries(vec![Battery { cycles: Some(120), ..b(20_000, 24_000) }, Battery { cycles: Some(480), ..b(28_000, 48_000) }, mute]).unwrap();
+        assert_eq!((m.health(), m.cycles), (Some(67), Some(480)));
     }
 }

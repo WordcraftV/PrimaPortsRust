@@ -132,10 +132,18 @@ pub struct Power {
     pub charge_w: Option<f64>,
     /// Consommation totale du PC (mesurable sur batterie uniquement)
     pub draw_w: Option<f64>,
+    /// Énergie qui sort de la batterie alors que le PC est branché : le chargeur ne suffit pas
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub drain_w: Option<f64>,
     pub voltage: Option<f64>,
     pub capacity_wh: Option<f64>,
     pub remaining_wh: Option<f64>,
     pub remaining_minutes: Option<i64>,
+    /// Ce qu'il reste de la capacité d'origine de la batterie (%), et ses cycles de charge
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub health_percent: Option<i64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub cycles: Option<u32>,
     /// Somme des puissances maximales déclarées par les appareils USB
     pub usb_w: f64,
     // Ajoutés par le moteur
@@ -153,7 +161,15 @@ pub struct Computer {
     pub os: String,
 }
 
-/// Conseil : appareil ralenti (`speed`), prise trop sollicitée (`power`), écran en dessous de ses capacités (`screen`)
+/// Appareil USB externe qui peut taper au clavier : un clavier, mais aussi beaucoup de souris et de récepteurs sans fil
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Keyboard {
+    pub id: String,
+    pub name: String,
+}
+
+/// Conseil : appareil ralenti (`speed`), prise trop sollicitée (`power`), écran en dessous de ses capacités (`screen`),
+/// chargeur trop faible (`charger`), déconnexions à répétition (`loose`), nouveau clavier (`keyboard`)
 #[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq)]
 #[serde(rename_all = "camelCase", default)]
 pub struct Advice {
@@ -178,6 +194,14 @@ pub struct Advice {
     pub now: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub best: Option<String>,
+    /// Déconnexions en dix minutes, et autres appareils de la même prise qui font pareil
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub count: Option<u32>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub others: Option<u32>,
+    /// De quoi nommer un appareil absent de l'instantané (mêmes champs qu'un événement du journal)
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub device: Option<Value>,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq)]
@@ -189,6 +213,9 @@ pub struct Snapshot {
     pub ports: Vec<Port>,
     pub power: Power,
     pub advice: Vec<Advice>,
+    /// Pour le moteur seulement : identifiants complets, jamais montrés ni exportés
+    #[serde(skip)]
+    pub keyboards: Vec<Keyboard>,
     /// Données brutes pour comprendre un cas non reconnu (export JSON)
     pub diagnostic: Value,
 }

@@ -6,7 +6,7 @@
 use crate::{tray, window, SharedState};
 use primaports_core::log;
 use primaports_core::model::{Advice, Snapshot};
-use serde_json::{json, Value};
+use serde_json::Value;
 use std::sync::mpsc::{channel, Receiver, RecvTimeoutError, Sender};
 use std::time::{Duration, Instant};
 use tauri::{AppHandle, Emitter, Manager};
@@ -151,6 +151,9 @@ fn run(app: AppHandle, rx: Receiver<Req>) {
                     // Le disque disparaît : on n'attend pas l'événement Windows pour mettre l'affichage à jour
                     if r.ok {
                         due = Some(Instant::now() + Duration::from_millis(600));
+                        if let Some(s) = app.try_state::<SharedState>() {
+                            s.engine.lock().unwrap().ejected(&target);
+                        }
                     }
                     let _ = reply.send(r);
                 }
@@ -187,45 +190,73 @@ fn publish(app: &AppHandle, snap: Snapshot, waiters: &mut Vec<Sender<Result<Snap
         }
         return;
     };
-    let (snapshot, events, prefs) = {
+    let (snapshot, news) = {
         let mut e = shared.engine.lock().unwrap();
         let events = e.apply(snap);
-        (e.snapshot.clone().unwrap_or_default(), events, e.prefs_moved.then(|| e.prefs()))
+        let news = News { events, alerts: e.alerts.clone(), prefs: e.prefs_moved.then(|| e.prefs()), history: e.history_rewritten.then(|| e.history.clone()) };
+        (e.snapshot.clone().unwrap_or_default(), news)
     };
-    emit(app, &snapshot, &events, prefs);
+    for a in &news.alerts {
+        log::write(format!("alerte : {} {}", a.kind, a.cause.as_deref().unwrap_or("")).trim_end()); // jamais de nom d'appareil
+    }
+    emit(app, &snapshot, &news);
     for w in waiters.drain(..) {
         let _ = w.send(Ok(snapshot.clone()));
     }
-    tray::update_tooltip(app, snapshot.devices.len());
+    tray::update(app, snapshot.devices.len());
     // Notification Windows quand la fenêtre n'est pas sous les yeux
-    if !events.is_empty() && !window::foreground(app) {
-        notify_events(app, &shared, &snapshot, &events);
+    if !(news.events.is_empty() && news.alerts.is_empty()) && !window::foreground(app) {
+        notify_news(app, &shared, &snapshot, &news);
     }
 }
 
-/// `prefs` : seulement quand la collecte les a changées (surnom qui suit un appareil sur une autre prise)
-pub fn emit(app: &AppHandle, snapshot: &Snapshot, events: &[Value], prefs: Option<Value>) {
+/// Ce qu'une collecte apporte de nouveau
+#[derive(Default, serde::Serialize)]
+pub struct News {
+    events: Vec<Value>,
+    /// Conseils apparus à l'instant : chargeur trop faible, déconnexions à répétition, nouveau clavier
+    alerts: Vec<Advice>,
+    /// Seulement quand la collecte les a changés : surnom qui suit un appareil sur une autre prise, journal réécrit
+    #[serde(skip_serializing_if = "Option::is_none")]
+    prefs: Option<Value>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    history: Option<Vec<Value>>,
+}
+
+pub fn emit(app: &AppHandle, snapshot: &Snapshot, news: &News) {
+    #[derive(serde::Serialize, Clone)]
+    struct Payload<'a> {
+        snapshot: &'a Snapshot,
+        #[serde(flatten)]
+        news: &'a News,
+    }
     if app.get_webview_window("main").is_some() {
-        let _ = app.emit("snapshot", json!({ "snapshot": snapshot, "events": events, "prefs": prefs }));
+        let _ = app.emit("snapshot", Payload { snapshot, news });
     }
 }
 
-/// Branchements à signaler, selon les réglages : appareils silencieux ignorés ; un appareil ralenti ou une prise
-/// trop sollicitée ajoute son conseil (ou le notifie seul si les branchements ne sont pas notifiés).
-fn notify_events(app: &AppHandle, shared: &SharedState, s: &Snapshot, events: &[Value]) {
+/// Ce qui mérite une notification, selon les réglages. Les conseils apparus à l'instant d'abord, puis les branchements :
+/// appareils silencieux ignorés ; un appareil ralenti ou une prise trop sollicitée ajoute son conseil (ou le notifie seul si
+/// les branchements ne sont pas notifiés).
+fn notify_news(app: &AppHandle, shared: &SharedState, s: &Snapshot, news: &News) {
+    let events = &news.events;
     let messages: Vec<(String, String)> = {
         let e = shared.engine.lock().unwrap();
         let p = &e.settings;
         if !p.notify {
             return;
         }
-        let advice: Vec<&Advice> = if p.advice && p.notify_advice { s.advice.iter().filter(|a| !p.dismissed.contains(&a.key)).collect() } else { vec![] };
+        let muted = |id: Option<&str>| p.muted.iter().any(|m| id == Some(m));
+        let advice: Vec<&Advice> = s.advice.iter().filter(|a| p.notify_advice && a.kind != "keyboard" && e.shown(a)).collect();
+        let alerts: Vec<&Advice> = news.alerts.iter().filter(|a| (p.notify_advice || a.kind == "keyboard") && e.shown(a) && !muted(a.device_id.as_deref())).collect();
         let text = shared.text.lock().unwrap();
         // Station d'accueil branchée ou débranchée : une seule notification, pas une par appareil qu'elle porte
         let docks: Vec<(&str, &str)> = events.iter().filter(|e| e["category"] == "dock").filter_map(|e| Some((e["id"].as_str()?, e["type"].as_str()?))).collect();
-        events
+        let plugs = events
             .iter()
-            .filter(|ev| !p.muted.iter().any(|m| ev["id"].as_str() == Some(m)))
+            .filter(|ev| !muted(ev["id"].as_str()))
+            // Appareil instable ou éjecté à la demande ; nouveau clavier déjà annoncé
+            .filter(|ev| ev["quiet"] != true && !alerts.iter().any(|a| a.kind == "keyboard" && a.device_id.as_deref() == ev["id"].as_str()))
             .filter(|ev| !docks.iter().any(|(id, kind)| ev["dock"].as_str() == Some(id) && ev["type"].as_str() == Some(kind)))
             .take(3)
             .filter_map(|ev| {
@@ -248,8 +279,8 @@ fn notify_events(app: &AppHandle, shared: &SharedState, s: &Snapshot, events: &[
                 } else {
                     tip.map(|(title, text)| (format!("{title} · {name}"), text))
                 }
-            })
-            .collect()
+            });
+        alerts.iter().map(|a| text.advice(a, s)).chain(plugs).collect()
     };
     for (title, body) in messages {
         notify(app, &title, &body);

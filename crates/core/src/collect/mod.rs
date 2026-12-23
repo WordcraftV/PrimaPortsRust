@@ -5,7 +5,7 @@ pub mod system;
 pub mod usb;
 
 use crate::decode::video_input;
-use crate::model::{now_iso, Computer, Device, Link, Port, Power, Snapshot};
+use crate::model::{now_iso, Computer, Device, Keyboard, Link, Port, Power, Snapshot};
 use crate::win::{DevInfo, Key};
 use serde_json::{json, Value};
 use std::collections::HashMap;
@@ -339,6 +339,7 @@ impl Collector {
         };
 
         let mut devices: Vec<Device> = Vec::new();
+        let mut keyboards: Vec<Keyboard> = Vec::new();
 
         // ------------------------------------------------------------ appareils USB
         for r in &all {
@@ -362,6 +363,16 @@ impl Collector {
             let kids = descendants(r);
             let classes: Vec<String> = kids.iter().filter_map(|k| k.class.clone()).chain(r.class.clone()).map(|c| c.to_lowercase()).collect();
             let has = |c: &str| classes.iter().any(|x| x == c);
+            let mut name = if r.class.as_deref().is_some_and(|c| c.eq_ignore_ascii_case("USB")) || r.name.is_none() { r.bus_desc.clone() } else { r.name.clone() };
+            if name.as_deref().is_none_or(|n| n.is_empty() || is_generic(n)) {
+                let better = kids.iter().copied().chain(std::iter::once(r)).find(|k| k.name.as_deref().is_some_and(|n| !n.is_empty() && !is_generic(n)));
+                name = better.and_then(|b| b.name.clone()).or_else(|| r.bus_desc.clone()).or_else(|| r.name.clone());
+            }
+            let name = name.unwrap_or_default();
+            // Avant le tri qui suit : une clé piégée peut être à la fois carte réseau, disque et clavier
+            if has("keyboard") {
+                keyboards.push(Keyboard { id: r.id.clone(), name: name.trim().to_string() });
+            }
             if has("net") && !has("bluetooth") {
                 continue; // traité dans la section Réseau
             }
@@ -389,12 +400,6 @@ impl Collector {
             } else {
                 "usb"
             };
-            let mut name = if r.class.as_deref().is_some_and(|c| c.eq_ignore_ascii_case("USB")) || r.name.is_none() { r.bus_desc.clone() } else { r.name.clone() };
-            if name.as_deref().is_none_or(|n| n.is_empty() || is_generic(n)) {
-                let better = kids.iter().copied().chain(std::iter::once(r)).find(|k| k.name.as_deref().is_some_and(|n| !n.is_empty() && !is_generic(n)));
-                name = better.and_then(|b| b.name.clone()).or_else(|| r.bus_desc.clone()).or_else(|| r.name.clone());
-            }
-            let name = name.unwrap_or_default();
             let vendor = vendor_name(vid).map(String::from).or_else(|| useful_maker(&r.manufacturer));
             // Fonctions de l'appareil (les sorties audio ont leur propre ligne « Audio »)
             let mut functions: Vec<String> = Vec::new();
@@ -718,7 +723,8 @@ impl Collector {
         let bat = bat.unwrap_or_default();
         let r1 = |v: f64| (v * 10.0).round() / 10.0;
         let charge_w = bat.rate.filter(|r| bat.charging && *r > 0).map(|r| r1(r as f64 / 1000.0));
-        let draw_w = bat.rate.filter(|r| !on_ac && *r < 0).map(|r| r1(-r as f64 / 1000.0));
+        let out_w = bat.rate.filter(|r| *r < 0).map(|r| r1(-(r as f64) / 1000.0));
+        let (draw_w, drain_w) = if on_ac { (None, out_w) } else { (out_w, None) };
         if on_ac {
             let mut d = Device::new("POWER:AC", "power", "", "ac");
             d.add_info("charge", match charge_w {
@@ -739,10 +745,13 @@ impl Collector {
             charging: bat.charging,
             charge_w,
             draw_w,
+            drain_w,
             voltage: bat.voltage_mv.map(|v| (v as f64 / 10.0).round() / 100.0),
             capacity_wh: bat.full_mwh.map(|v| r1(v as f64 / 1000.0)),
             remaining_wh: bat.remaining_mwh.map(|v| r1(v as f64 / 1000.0)),
             remaining_minutes: (sp.BatteryLifeTime != u32::MAX && sp.BatteryLifeTime > 0).then_some(sp.BatteryLifeTime as i64 / 60),
+            health_percent: bat.health(),
+            cycles: bat.cycles,
             usb_w: r1(devices.iter().filter(|d| !d.powered_by_hub).filter_map(|d| d.watts).sum()),
             ..Default::default()
         };
@@ -757,6 +766,7 @@ impl Collector {
             ports,
             power,
             advice: vec![],
+            keyboards,
             diagnostic: json!({
                 "lanes": lanes.iter().map(|l| json!({
                     "hub": l.hub, "root": l.hub_is_root, "port": l.port, "user": l.user_connectable, "typeC": l.type_c,

@@ -29,7 +29,7 @@ function fakeEngine([tauri, hostile]) {
     : v && typeof v === 'object' ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, keep.has(k) ? x : bad(x)])) : v;
   const out = v => hostile ? bad(v) : v;
   const day = n => new Date(Date.now() - n * 864e5).toISOString();
-  const T = window.__test = { calls: [], saved: [], net: 0, asked: false, screen: true, drawW: 20, onAC: false, emit: {} };
+  const T = window.__test = { calls: [], saved: [], net: 0, asked: false, screen: true, drawW: 20, onAC: false, power: {}, advice: [], emit: {} };
   const snapshot = () => ({
     generatedAt: new Date().toISOString(), computer: { name: 'PC-DE-JEAN', maker: 'ACME', model: 'X1', os: 'Windows 11' },
     ports: [{ id: 'HUB|1', type: 'usb-c', usb3: true, seenMbps: 20000 }, { id: 'HUB|2', type: 'usb-a', usb3: true, deviceId: 'TEL', link: { name: 'Galaxy de Jean' } }],
@@ -39,10 +39,10 @@ function fakeEngine([tauri, hostile]) {
       { id: 'NET:{W}', category: 'network', name: 'Intel Wi-Fi', connection: 'wifi', portType: 'wifi', speedMbps: 800, tags: [], info: [['wifiAccess', T.asked ? 'denied' : 'ask']] },
       { id: 'TEL', category: 'phone', name: 'Galaxy de Jean', connection: 'usb', portRef: 'HUB|2', portType: 'usb-a', tags: [], info: [] },
     ],
-    power: { onAC: T.onAC, hasBattery: true, laptop: true, batteryPercent: 80, usbW: 0 },
-    advice: T.screen ? [{ key: 'screen:DISPLAY\\AOC\\1', kind: 'screen', deviceId: 'DISPLAY\\AOC\\1', cause: 'hz', now: '60 Hz', best: '144 Hz' }] : [],
+    power: { onAC: T.onAC, hasBattery: true, laptop: true, batteryPercent: 80, usbW: 0, ...T.power },
+    advice: [...T.advice, ...(T.screen ? [{ key: 'screen:DISPLAY\\AOC\\1', kind: 'screen', deviceId: 'DISPLAY\\AOC\\1', cause: 'hz', now: '60 Hz', best: '144 Hz' }] : [])],
   });
-  const prefs = { notify: true, notifyPlug: true, notifyAdvice: true, advice: true, wifiDetails: false, shortcut: 'CommandOrControl+Alt+P', names: {}, muted: [], dismissed: [], outputs: { abc123: 'port:DISPARUE|9' } };
+  const prefs = { notify: true, notifyPlug: true, notifyAdvice: true, advice: true, wifiDetails: false, keyboardAlert: true, shortcut: 'CommandOrControl+Alt+P', names: {}, muted: [], dismissed: [], outputs: { abc123: 'port:DISPARUE|9' } };
   const history = [
     { time: day(0), type: 'added', id: 'S', name: 'Souris', category: 'mouse', connection: 'usb', port: { type: 'usb-a', usb3: true } },
     { time: day(3), type: 'removed', id: 'TEL', name: 'Galaxy de Jean', alias: 'Tel de Jean', category: 'phone', connection: 'usb', port: { type: 'usb-c' } },
@@ -60,12 +60,13 @@ function fakeEngine([tauri, hostile]) {
         if (a.key === 'wifiDetails') T.asked = true;
         prefs[a.key] = a.value;
         return { ...prefs };
+      case 'dismiss_advice': prefs.dismissed.push(a.key ?? a[0]); return { ...prefs };
       case 'save_file': T.saved.push(a); return 'C:\\' + a.name;
       case 'diagnostic_log': return '2026-01-01T00:00:00.000Z démarrage';
       default: return null;
     }
   };
-  T.push = (events = []) => T.emit.snapshot(out({ snapshot: snapshot(), events }));
+  T.push = (events = [], more = {}) => T.emit.snapshot(out({ snapshot: snapshot(), events, ...more }));
   if (tauri) {
     window.__TAURI__ = { core: { invoke: engine }, event: { listen: async (n, f) => { T.emit[n] = x => f({ payload: x }); } } };
     return;
@@ -198,6 +199,63 @@ test('mesure d’un écran : résultat juste, et jamais bloquée si la batterie 
   }
 });
 
+// Conseils passagers, tels que le moteur les envoie : l'appareil peut être absent de l'instantané
+const LOOSE = { key: 'loose:CLE', kind: 'loose', deviceId: 'CLE', cause: 'cable', count: 3, device: { name: 'Clé de Jean', nameKey: null, category: 'storage', connection: 'usb' } };
+const KEYBOARD = { key: 'keyboard:TEL', kind: 'keyboard', deviceId: 'TEL', portRef: 'HUB|2', device: { name: 'Galaxy de Jean', nameKey: null, category: 'phone', connection: 'usb' } };
+const CHARGER = { key: 'charger:weak', kind: 'charger', deviceId: 'POWER:AC', watts: 6.2 };
+
+test('alimentation : santé de la batterie, et chargeur qui ne suffit pas', async t => {
+  const page = await open(t), power = page.locator('#power');
+  assert.ok(!(await power.innerText()).includes('Santé'), 'rien à dire quand la batterie ne le dit pas');
+  await page.evaluate(() => { Object.assign(window.__test.power, { healthPercent: 87, cycles: 312 }); window.__test.push(); });
+  assert.match(await power.innerText(), /Santé\s+87 % · bonne\s+de la capacité d’origine\s+Cycles de charge\s+312/);
+  await page.evaluate(() => { Object.assign(window.__test.power, { healthPercent: undefined, cycles: 1, onAC: true, drainW: 6.2, pcEstimateW: 30, chargerW: 30 }); window.__test.push(); });
+  const text = await power.innerText();
+  assert.ok(!text.includes('Santé') && /Cycles de charge\s+1\b/.test(text), 'chaque valeur seulement si la batterie la donne');
+  assert.match(text, /≈ 24\s*W\s*sur 30 W/, 'le chargeur ne fournit que ce que la batterie ne donne pas');
+  assert.match(text, /La batterie en fournit 6,2 W/);
+  assert.match(text, /Recharge batterie\s+La batterie se vide de 6,2 W/);
+  await page.evaluate(a => { window.__test.advice = [a]; window.__test.push([], { alerts: [a] }); }, CHARGER);
+  assert.match(await page.locator('.toast').innerText(), /Chargeur trop faible\s+La batterie se vide de 6,2 W/);
+  assert.match(await page.locator('#advice').innerText(), /environ 6,2 W alors que le PC est branché/);
+  page.done();
+});
+
+test('appareil qui se déconnecte sans arrêt : une seule bulle, un conseil, un journal lisible', async t => {
+  const page = await open(t), toasts = page.locator('.toast'), advice = page.locator('#advice');
+  const event = (type, more) => ({ time: new Date('2026-12-22T15:00:00').toISOString(), type, id: 'CLE', name: 'Clé de Jean', category: 'storage', connection: 'usb', port: { type: 'usb-a', usb3: true }, ...more });
+  const quiet = { quiet: true, flap: 1 };
+  await page.evaluate(([a, e, history]) => { window.__test.advice = [a]; window.__test.push([e], { alerts: [a], history }); },
+    [LOOSE, event('added', quiet), [event('added', quiet), event('loose', { quiet: true }), event('removed')]]);
+  assert.equal(await toasts.count(), 1);
+  assert.match(await toasts.innerText(), /Déconnexions à répétition\s+Clé de Jean/);
+  assert.match(await advice.innerText(), /Clé de Jean : 3 déconnexions en dix minutes/);
+  assert.deepEqual((await page.locator('#history li').allInnerTexts()).map(x => x.split('\n').filter(Boolean)[1]), ['Branché · USB‑A 3', 'Déconnexions à répétition · USB‑A 3', 'Débranché · USB‑A 3']);
+  await page.evaluate(([a, e]) => { window.__test.advice = [{ ...a, count: 4 }]; window.__test.push([e]); }, [LOOSE, event('removed', quiet)]);
+  assert.equal(await toasts.count(), 1, 'ni bulle à chaque fois');
+  assert.match(await advice.innerText(), /4 déconnexions/);
+  await page.locator('[data-dismiss^="loose:"]').click();
+  assert.ok(!(await advice.innerText()).includes('déconnexions'));
+  page.done();
+});
+
+test('nouveau clavier : annoncé une fois, réglable, indépendant des conseils', async t => {
+  const page = await open(t), advice = page.locator('#advice');
+  const plug = { time: new Date('2026-12-22T15:00:00').toISOString(), type: 'added', id: 'TEL', name: 'Galaxy de Jean', category: 'phone', connection: 'usb', port: { type: 'usb-a', usb3: true } };
+  await page.evaluate(([a, e]) => { window.__test.advice = [a]; window.__test.push([e], { alerts: [a] }); }, [KEYBOARD, plug]);
+  assert.deepEqual((await page.locator('.toast').allInnerTexts()).map(x => x.replace(/\s+/g, ' ').trim()), ['Nouveau clavier Galaxy de Jean'], 'une bulle, pas deux');
+  assert.match(await advice.innerText(), /Galaxy de Jean se présente comme un clavier et n’avait jamais été branché ici/);
+  assert.equal(await device(page, 'TEL').locator('.facts .warn').count(), 1);
+  await page.keyboard.press('Control+,');
+  const toggle = page.locator('[data-pref="keyboardAlert"]');
+  assert.equal(await toggle.getAttribute('aria-checked'), 'true');
+  await page.locator('[data-pref="advice"]').click();
+  assert.match(await advice.innerText(), /^\s*Nouveau clavier/, 'les autres conseils sont coupés, pas celui-ci');
+  await toggle.click();
+  assert.equal(await advice.isHidden(), true);
+  page.done();
+});
+
 test('fenêtre étroite : aucun bouton de la barre n’en recouvre un autre', async t => {
   const page = await open(t);
   for (const width of [420, 560, 561, 700]) {
@@ -224,8 +282,13 @@ test('textes hostiles (nom d’appareil, volume, Wi‑Fi, journal…) : affiché
     await click('.dev-main');
     await page.clock.runFor(3000);
     await check('fiches');
-    await page.evaluate(() => window.__test.push([{ time: new Date().toISOString(), type: 'added', id: 'TEL', name: 'Galaxy', category: 'phone', connection: 'usb', port: { type: 'usb-c' } }]));
-    await check('bulle de branchement');
+    await page.evaluate(list => {
+      window.__test.advice = list;
+      const e = { time: new Date().toISOString(), type: 'added', id: 'S', name: 'Souris', category: 'mouse', connection: 'usb', port: { type: 'usb-c' } };
+      window.__test.push([e], { alerts: list, history: [e, { ...e, type: 'loose' }] });
+    }, [LOOSE, KEYBOARD, CHARGER]);
+    assert.ok(await page.locator('.toast').count() >= 3, 'alertes et branchement affichés');
+    await check('bulles et conseils');
     await page.evaluate(() => document.querySelector('[data-rename]').click());
     await check('renommage');
     await click('[data-view="map"]');

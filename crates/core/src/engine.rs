@@ -1,10 +1,11 @@
 //! Moteur : réglages, préférences, surnoms, journal des branchements, estimation de la consommation.
 //! Même format de fichiers que PrimaPorts 1.x (`settings.json` et `history.json`) :
 //! le journal et les réglages sont repris tels quels.
-use crate::model::{iso_from_ms, ms_from_iso, now_ms, Snapshot};
+use crate::alerts::{Known, Watch};
+use crate::model::{iso_from_ms, ms_from_iso, now_ms, Advice, Snapshot};
 use crate::ports;
 use serde_json::{json, Map, Value};
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::fs;
 use std::path::{Path, PathBuf};
 
@@ -14,9 +15,11 @@ const DRAW_EVERY_MS: i64 = 2 * 60 * 1000;
 const HISTORY_MAX: usize = 500;
 const MAX_NAME: usize = 60;
 const MAX_ENTRIES: usize = 500;
+/// Journal d'un appareil instable : écrit sur le disque une fois par minute au plus, pas à chaque déconnexion
+const FLAP_SAVE_MS: i64 = 60_000;
 /// Raccourcis globaux proposés (format des accélérateurs Electron / Tauri)
 pub const SHORTCUTS: [&str; 3] = ["CommandOrControl+Alt+P", "CommandOrControl+Shift+P", "Alt+Shift+P"];
-const BOOL_PREFS: [&str; 5] = ["notify", "notifyPlug", "notifyAdvice", "advice", "wifiDetails"];
+const BOOL_PREFS: [&str; 6] = ["notify", "notifyPlug", "notifyAdvice", "advice", "wifiDetails", "keyboardAlert"];
 
 fn valid_id(id: &str) -> bool {
     !id.is_empty() && id.chars().count() <= 512
@@ -40,6 +43,10 @@ pub struct Settings {
     pub advice: bool,
     /// Nom et signal du Wi‑Fi demandés par l'utilisateur (Windows 11 les lie à la localisation)
     pub wifi_details: bool,
+    /// Prévenir quand un appareil jamais vu se présente comme un clavier
+    pub keyboard_alert: bool,
+    /// Ceux déjà vus (voir `alerts`) ; absent tant qu'aucune collecte n'a eu lieu
+    pub keyboards: Option<Known>,
     pub shortcut: Option<String>,
     pub names: BTreeMap<String, String>,
     pub muted: Vec<String>,
@@ -120,9 +127,14 @@ impl Settings {
                 .collect(),
             _ => BTreeMap::new(),
         };
+        let keyboards = match m.remove("keyboards") {
+            Some(Value::Object(o)) => Some(o.into_iter().filter_map(|(k, v)| Some((k, v.as_u64()?.min(100) as u32))).filter(|(k, n)| valid_id(k) && *n > 0).take(MAX_ENTRIES).collect()),
+            _ => None,
+        };
         Settings {
             outputs,
             measured,
+            keyboards,
             charger_w,
             draws,
             lang,
@@ -131,6 +143,7 @@ impl Settings {
             notify_advice: flag(&mut m, "notifyAdvice"),
             advice: flag(&mut m, "advice"),
             wifi_details: m.remove("wifiDetails").and_then(|v| v.as_bool()).unwrap_or(false),
+            keyboard_alert: flag(&mut m, "keyboardAlert"),
             shortcut,
             names,
             muted: ids(&mut m, "muted"),
@@ -149,6 +162,10 @@ impl Settings {
         m.insert("notifyAdvice".into(), json!(self.notify_advice));
         m.insert("advice".into(), json!(self.advice));
         m.insert("wifiDetails".into(), json!(self.wifi_details));
+        m.insert("keyboardAlert".into(), json!(self.keyboard_alert));
+        if let Some(k) = &self.keyboards {
+            m.insert("keyboards".into(), json!(k));
+        }
         m.insert("shortcut".into(), json!(self.shortcut));
         m.insert("names".into(), json!(self.names));
         m.insert("muted".into(), json!(self.muted));
@@ -249,11 +266,22 @@ pub struct Engine {
     pub settings: Settings,
     /// Surnom ou silence passé à un nouvel identifiant à la dernière collecte : l'interface doit relire les préférences
     pub prefs_moved: bool,
+    /// Conseils apparus à la dernière collecte et qui méritent une notification (voir `alerts`)
+    pub alerts: Vec<Advice>,
+    /// Journal modifié autrement qu'en y ajoutant les événements de la dernière collecte : l'interface doit le relire
+    pub history_rewritten: bool,
+    watch: Watch,
+    /// Conseils passagers masqués : jusqu'à la fin de l'épisode, jamais enregistrés
+    hidden: BTreeSet<String>,
+    /// Dernière écriture du journal
+    history_saved: i64,
+    /// Disque que l'utilisateur vient d'éjecter : il le sait, son départ n'est pas notifié
+    leaving: Vec<String>,
 }
 
 /// Modèle d'un appareil sans numéro de série. Windows lui fabrique alors un identifiant qui dépend de la prise
 /// (« USB\\VID_046D&PID_C52B\\6&1A2B3C&0&2 » : un « & » en deuxième position), qui change donc avec elle.
-fn unserialized_model(id: &str) -> Option<String> {
+pub(crate) fn unserialized_model(id: &str) -> Option<String> {
     let (model, instance) = id.rsplit_once('\\')?;
     let up = model.to_uppercase();
     (["USB\\", "USBSTOR\\", "DISPLAY\\"].iter().any(|p| up.starts_with(p)) && instance.as_bytes().get(1) == Some(&b'&')).then_some(up)
@@ -268,7 +296,7 @@ impl Engine {
             _ => vec![],
         };
         let settings = Settings::from_value(read_json(&dir.join("settings.json")).unwrap_or(Value::Null));
-        Engine { dir, snapshot: None, history, settings, prefs_moved: false }
+        Engine { dir, snapshot: None, history, settings, prefs_moved: false, alerts: vec![], history_rewritten: false, watch: Watch::default(), hidden: BTreeSet::new(), history_saved: 0, leaving: vec![] }
     }
 
     pub fn dir(&self) -> &Path {
@@ -282,28 +310,77 @@ impl Engine {
     }
 
     /// Intègre une nouvelle collecte : prises et conseils, surnoms, consommation estimée, branchements.
-    /// Renvoie les événements (branché / débranché) depuis la collecte précédente.
-    pub fn apply(&mut self, mut next: Snapshot) -> Vec<Value> {
+    /// Renvoie les événements (branché / débranché) depuis la collecte précédente ; `quiet` : à ne pas notifier.
+    pub fn apply(&mut self, next: Snapshot) -> Vec<Value> {
+        self.apply_at(next, now_ms())
+    }
+    fn apply_at(&mut self, mut next: Snapshot, now: i64) -> Vec<Value> {
         // Garde-fou : seuls les appareils réellement connectés et externes
         next.devices.retain(|d| d.status != "paired" && !d.tags.iter().any(|t| t == "internal" || t == "virtual"));
+        // Au branchement, Windows annonce le secteur quelques secondes avant que la batterie cesse de se vider : ce premier
+        // relevé ne dit rien du chargeur
+        if self.snapshot.as_ref().is_some_and(|prev| !prev.power.on_ac) {
+            next.power.drain_w = None;
+        }
         let learned = ports::enrich_with(&mut next, &self.memory());
         self.learn(learned);
         self.follow_moved(&next);
         self.apply_names(&mut next);
         self.enrich_power(&mut next, true);
-        let events = match &self.snapshot {
+        let mut events = match &self.snapshot {
             Some(prev) => diff(prev, &next),
             None => vec![],
         };
-        if !events.is_empty() {
-            let mut h = events.clone();
-            h.append(&mut self.history);
-            h.truncate(HISTORY_MAX);
-            self.history = h;
-            self.save_history();
+        for e in &mut events {
+            if let Some(i) = self.leaving.iter().position(|id| e["id"] == id.as_str()) {
+                self.leaving.remove(i);
+                if e["type"] == "removed" {
+                    e["quiet"] = json!(true);
+                }
+            }
         }
+        let (alerts, learned) = self.watch.step(&mut next, &mut events, &mut self.settings.keyboards, now);
+        if learned {
+            self.save_settings();
+        }
+        self.hidden.retain(|k| next.advice.iter().any(|a| a.key == *k)); // épisode terminé : le prochain sera montré
+        self.alerts = alerts;
+        self.record(&events, &next.generated_at, now);
         self.snapshot = Some(next);
         events
+    }
+
+    /// Ajoute les événements au journal. Un appareil qui se déconnecte sans arrêt n'y laisse que deux lignes, le constat
+    /// et son dernier état : sans cela, il chasserait tout le reste.
+    fn record(&mut self, events: &[Value], time: &str, now: i64) {
+        self.history_rewritten = false;
+        let mut lines = events.to_vec();
+        for a in self.alerts.iter().filter(|a| a.kind == "loose") {
+            let Some(mut e) = events.iter().find(|e| e["id"].as_str() == a.device_id.as_deref()).cloned() else { continue };
+            e["type"] = json!("loose");
+            e["time"] = json!(time);
+            if let Some(o) = e.as_object_mut() {
+                o.remove("flap");
+            }
+            lines.push(e);
+            self.history_rewritten = true;
+        }
+        if lines.is_empty() {
+            return;
+        }
+        for e in events.iter().filter(|e| e.get("flap").is_some()) {
+            let n = self.history.len();
+            self.history.retain(|h| h["id"] != e["id"] || h.get("flap") != e.get("flap"));
+            self.history_rewritten |= self.history.len() != n;
+        }
+        let routine = lines.iter().all(|e| e.get("flap").is_some()) && (0..FLAP_SAVE_MS).contains(&now.saturating_sub(self.history_saved));
+        lines.append(&mut self.history);
+        lines.truncate(HISTORY_MAX);
+        self.history = lines;
+        if !routine {
+            self.save_history();
+            self.history_saved = now;
+        }
     }
 
     fn memory(&self) -> ports::Memory {
@@ -457,7 +534,8 @@ impl Engine {
         let s = &self.settings;
         json!({
             "notify": s.notify, "notifyPlug": s.notify_plug, "notifyAdvice": s.notify_advice, "advice": s.advice,
-            "wifiDetails": s.wifi_details, "shortcut": s.shortcut, "names": s.names, "muted": s.muted, "dismissed": s.dismissed,
+            "wifiDetails": s.wifi_details, "keyboardAlert": s.keyboard_alert, "shortcut": s.shortcut, "names": s.names, "muted": s.muted,
+            "dismissed": s.dismissed.iter().chain(&self.hidden).collect::<Vec<_>>(),
             "outputs": s.outputs.iter().filter(|(_, (_, user))| *user).map(|(k, (to, _))| (k.clone(), json!(to))).collect::<Map<String, Value>>(),
         })
     }
@@ -471,6 +549,7 @@ impl Engine {
                 "notifyPlug" => &mut s.notify_plug,
                 "notifyAdvice" => &mut s.notify_advice,
                 "wifiDetails" => &mut s.wifi_details,
+                "keyboardAlert" => &mut s.keyboard_alert,
                 _ => &mut s.advice,
             } = b;
         } else if key == "shortcut" {
@@ -528,11 +607,18 @@ impl Engine {
     pub fn set_muted(&mut self, id: &str, on: bool) -> Result<Value, &'static str> {
         self.toggle("muted", id, on)
     }
-    /// Conseil masqué
+    /// Conseil masqué. Un constat passager (déconnexions, nouveau clavier) ne l'est que pour cette fois.
     pub fn dismiss_advice(&mut self, key: &str) -> Result<Value, &'static str> {
+        if key.starts_with("loose:") || key.starts_with("keyboard:") {
+            if self.snapshot.as_ref().is_some_and(|s| s.advice.iter().any(|a| a.key == key)) {
+                self.hidden.insert(key.into());
+            }
+            return Ok(self.prefs());
+        }
         self.toggle("dismissed", key, true)
     }
     pub fn restore_advice(&mut self) -> Value {
+        self.hidden.clear();
         self.settings.dismissed.clear();
         self.save_settings();
         self.prefs()
@@ -559,6 +645,13 @@ impl Engine {
         Ok(lang.into())
     }
 
+    /// Fermeture : dernier état d'un appareil instable, pas encore écrit (voir `record`)
+    pub fn close(&self) {
+        if self.history.first().is_some_and(|e| e.get("flap").is_some()) {
+            self.save_history();
+        }
+    }
+
     pub fn clear_history(&mut self) {
         self.history.clear();
         self.save_history();
@@ -575,12 +668,28 @@ impl Engine {
         }
     }
 
-    /// Conseils encore affichés (réglage « conseils » actif, conseil pas masqué)
-    pub fn active_advice(&self) -> Vec<&crate::model::Advice> {
-        match &self.snapshot {
-            Some(s) if self.settings.advice => s.advice.iter().filter(|a| !self.settings.dismissed.contains(&a.key)).collect(),
-            _ => vec![],
+    /// Disques à proposer dans le menu de l'icône : identifiant de l'appareil et ses lettres (« E: »), un seul par appareil
+    /// USB (un lecteur de cartes en montre plusieurs, éjectés ensemble)
+    pub fn drives(&self) -> Vec<(&crate::model::Device, Vec<String>)> {
+        let mut out: Vec<(&crate::model::Device, Vec<String>)> = vec![];
+        for d in self.snapshot.iter().flat_map(|s| &s.devices).filter(|d| self.eject_target(&d.id).is_ok()) {
+            let letters = d.info.iter().filter(|(k, _)| k == "volume").filter_map(|(_, v)| v["letter"].as_str().map(String::from));
+            match out.iter_mut().find(|(o, _)| o.eject == d.eject) {
+                Some((_, l)) => l.extend(letters),
+                None => out.push((d, letters.collect())),
+            }
         }
+        out
+    }
+
+    /// Éjection réussie, déjà annoncée à l'utilisateur
+    pub fn ejected(&mut self, target: &str) {
+        self.leaving = self.snapshot.iter().flat_map(|s| &s.devices).filter(|d| d.eject.as_deref() == Some(target)).map(|d| d.id.clone()).collect();
+    }
+
+    /// Conseil affiché : réglage correspondant actif, conseil pas masqué
+    pub fn shown(&self, a: &Advice) -> bool {
+        (if a.kind == "keyboard" { self.settings.keyboard_alert } else { self.settings.advice }) && !self.settings.dismissed.contains(&a.key) && !self.hidden.contains(&a.key)
     }
 }
 
@@ -758,7 +867,7 @@ mod tests {
     #[test]
     fn preferences_validees() {
         let mut e = Engine::open(tmpdir());
-        assert_eq!(e.prefs(), json!({ "notify": true, "notifyPlug": true, "notifyAdvice": true, "advice": true, "wifiDetails": false, "shortcut": null, "names": {}, "muted": [], "dismissed": [], "outputs": {} }));
+        assert_eq!(e.prefs(), json!({ "notify": true, "notifyPlug": true, "notifyAdvice": true, "advice": true, "wifiDetails": false, "keyboardAlert": true, "shortcut": null, "names": {}, "muted": [], "dismissed": [], "outputs": {} }));
         assert_eq!(e.set_pref("notifyPlug", &json!(false)).unwrap()["notifyPlug"], false);
         assert_eq!(e.set_pref("shortcut", &json!("CommandOrControl+Alt+P")).unwrap()["shortcut"], "CommandOrControl+Alt+P");
         assert_eq!(e.set_pref("shortcut", &json!("Ctrl+Alt+Delete")), Err("invalid-pref"));
@@ -809,6 +918,21 @@ mod tests {
     }
 
     #[test]
+    fn chargeur_a_peine_branche_n_est_pas_trop_faible() {
+        let mut e = Engine::open(tmpdir());
+        let mut read = |on_ac: bool, out: f64| {
+            let mut s = snap(vec![]);
+            s.power = if on_ac { Power { on_ac, drain_w: Some(out), ..Default::default() } } else { Power { on_ac, draw_w: Some(out), ..Default::default() } };
+            e.apply(s);
+            e.snapshot.as_ref().unwrap().power.drain_w
+        };
+        assert_eq!(read(true, 6.0), Some(6.0), "déjà branché au lancement");
+        read(false, 14.0);
+        assert_eq!(read(true, 14.0), None, "la batterie se vide encore un instant");
+        assert_eq!(read(true, 5.0), Some(5.0), "et si cela dure, on le dit");
+    }
+
+    #[test]
     fn ejection_seulement_pour_un_disque_usb_de_l_instantane() {
         let mut e = Engine::open(tmpdir());
         let mut disk = dev("USBSTOR\\DISK\\1");
@@ -820,6 +944,112 @@ mod tests {
         assert_eq!(e.eject_target("USBSTOR\\DISK\\1").as_deref(), Ok("USB\\VID_0781&PID_5581\\4C53"));
         assert_eq!(e.eject_target("M"), Err("eject-unknown"), "une souris ne s'éjecte pas");
         assert_eq!(e.eject_target("INVENTE"), Err("eject-unknown"));
+    }
+
+    fn on_port(id: &str) -> Device {
+        Device { port_type: Some("usb-a".into()), ..dev(id) }
+    }
+
+    #[test]
+    fn appareil_instable_une_seule_alerte_et_un_journal_lisible() {
+        let dir = tmpdir();
+        let mut e = Engine::open(&dir);
+        let mut t = 1_800_000_000_000;
+        e.apply_at(snap(vec![on_port("M"), on_port("D")]), t);
+        let (mut alerts, mut loud) = (0, 0);
+        let mut shake = |e: &mut Engine, times: usize| {
+            for present in std::iter::repeat_n([false, true], times).flatten() {
+                t += 3_000;
+                let ev = e.apply_at(snap(if present { vec![on_port("M"), on_port("D")] } else { vec![on_port("M")] }), t);
+                assert_eq!(ev.len(), 1);
+                loud += (ev[0]["quiet"] != true) as i32;
+                alerts += e.alerts.len();
+            }
+            t
+        };
+        let mut now = shake(&mut e, 20);
+        let mine: Vec<&str> = e.history.iter().filter_map(|h| h["type"].as_str()).collect();
+        assert_eq!(mine, ["added", "loose", "removed", "added", "removed", "added", "removed"], "dernier état, constat, puis ce qui l'a précédé");
+        assert!(e.history_rewritten);
+        // Sur le disque : à jour à la minute près tant que cela dure, et à la fermeture
+        let saved = |dir: &Path| Engine::open(dir).history;
+        assert_eq!(saved(&dir).len(), 7);
+        let before = saved(&dir)[0]["time"].clone();
+        now += 3_000;
+        e.apply_at(snap(vec![on_port("M")]), now);
+        assert_eq!((e.history[0]["type"].clone(), saved(&dir)[0]["time"].clone()), (json!("removed"), before));
+        e.close();
+        assert_eq!(saved(&dir)[0]["type"], "removed");
+        now += 61_000;
+        e.apply_at(snap(vec![on_port("M"), on_port("D")]), now);
+        assert_eq!(saved(&dir)[0]["type"], "added");
+        // Masqué : jusqu'à la fin de l'épisode seulement, et jamais écrit dans les réglages
+        let a = e.snapshot.as_ref().unwrap().advice[0].clone();
+        assert_eq!((a.kind.as_str(), a.count), ("loose", Some(20)));
+        assert!(e.shown(&a));
+        assert_eq!(e.dismiss_advice(&a.key).unwrap()["dismissed"], json!([a.key]));
+        assert!(!e.shown(&a) && e.settings.dismissed.is_empty());
+        now += 11 * 60_000;
+        e.apply_at(snap(vec![on_port("M"), on_port("D")]), now);
+        assert!(e.snapshot.as_ref().unwrap().advice.is_empty() && e.shown(&a) && !e.history_rewritten);
+        assert_eq!((alerts, loud), (1, 5));
+        // De nouveau calme : un débranchement se note et se notifie comme avant
+        let ev = e.apply_at(snap(vec![on_port("M")]), now + 60_000);
+        assert!(ev[0].get("quiet").is_none() && ev[0].get("flap").is_none());
+        assert_eq!(e.history.len(), 8);
+        e.dismiss_advice("loose:INCONNU").unwrap();
+        assert_eq!(e.prefs()["dismissed"], json!([]));
+    }
+
+    #[test]
+    fn disque_ejecte_a_la_demande_sans_seconde_notification() {
+        let disk = |id: &str, target: &str, letter: &str| {
+            let mut d = Device { category: "storage".into(), eject: Some(target.into()), ..on_port(id) };
+            d.add_info("volume", json!({ "letter": letter }));
+            d
+        };
+        // Lecteur de cartes : deux disques, un seul appareil USB, éjectés ensemble
+        let all = || vec![disk("CARTE1", "USB\\VID_05E3\\1", "E:"), disk("CARTE2", "USB\\VID_05E3\\1", "F:"), Device { name: "Bang & Co".into(), ..disk("CLE", "USB\\VID_0781\\2", "G:") }];
+        let mut e = Engine::open(tmpdir());
+        e.apply(snap(all()));
+        let fr = crate::text::Text::new(crate::text::Lang::Fr);
+        assert_eq!(fr.eject_items(&e), [("CARTE1".to_string(), "Éjecter CARTE1 (E: F:)".to_string()), ("CLE".into(), "Éjecter Bang && Co (G:)".into())]);
+        e.ejected("USB\\VID_05E3\\1");
+        let ev = e.apply(snap(vec![all().remove(2)]));
+        assert_eq!(ev.iter().map(|x| x["quiet"].clone()).collect::<Vec<_>>(), [json!(true), json!(true)]);
+        assert_eq!(e.history.len(), 2, "l'activité, elle, le note");
+        // Rebranchés puis arrachés : cette fois, c'est à signaler
+        assert!(e.apply(snap(all())).iter().all(|x| x.get("quiet").is_none()));
+        assert!(e.apply(snap(vec![])).iter().all(|x| x.get("quiet").is_none()));
+        assert!(fr.eject_items(&e).is_empty());
+    }
+
+    #[test]
+    fn nouveau_clavier_retenu_d_un_lancement_a_l_autre() {
+        use crate::model::Keyboard;
+        let dir = tmpdir();
+        let with = |ids: &[&str]| Snapshot { keyboards: ids.iter().map(|i| Keyboard { id: i.to_string(), name: "Clavier".into() }).collect(), ..snap(ids.iter().map(|i| dev(i)).collect()) };
+        const MINE: &str = "USB\\VID_046D&PID_C31C\\ABC";
+        const DUCK: &str = "USB\\VID_03EB&PID_2401\\123";
+        let mut e = Engine::open(&dir);
+        e.apply(with(&[MINE]));
+        assert!(e.alerts.is_empty(), "le clavier déjà là au premier lancement est le bon");
+        // Branché pendant que PrimaPorts était fermé : signalé au lancement suivant
+        let mut e = Engine::open(&dir);
+        e.apply(with(&[MINE, DUCK]));
+        assert_eq!(e.alerts.iter().map(|a| a.key.clone()).collect::<Vec<_>>(), [format!("keyboard:{DUCK}")]);
+        let a = e.alerts[0].clone();
+        e.set_pref("advice", &json!(false)).unwrap();
+        assert!(e.shown(&a), "la sécurité ne dépend pas du réglage des conseils");
+        e.set_pref("keyboardAlert", &json!(false)).unwrap();
+        assert!(!e.shown(&a));
+        let mut e = Engine::open(&dir);
+        e.apply(with(&[MINE, DUCK]));
+        assert!(e.alerts.is_empty() && e.snapshot.as_ref().unwrap().advice.is_empty(), "une seule fois");
+        // Liste abîmée ou modifiée à la main
+        let s = Settings::from_value(json!({ "keyboards": { "A": 2, "B": "x", "C": 0, "D": 5000, "E": 1.5 } }));
+        assert_eq!(s.keyboards, Some(BTreeMap::from([("A".to_string(), 2), ("D".to_string(), 100)])));
+        assert_eq!(Settings::from_value(json!({ "keyboards": [1] })).keyboards, None);
     }
 
     #[test]

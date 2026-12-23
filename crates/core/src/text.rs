@@ -1,5 +1,6 @@
 //! Textes affichés hors de la fenêtre : menu de l'icône près de l'horloge et notifications Windows.
 //! Ils sont repris tels quels de `ui/i18n.js` (un test de `npm test` vérifie qu'ils restent identiques).
+use crate::engine::Engine;
 use crate::model::{Advice, Device, Port, Snapshot};
 
 /// (clé, français, anglais)
@@ -42,6 +43,25 @@ pub const STRINGS: &[(&str, &str, &str)] = &[
     ("adv.screen", "Écran sous-employé", "Display below its best"),
     ("adv.screen.size", "{name} affiche {now} alors que sa définition d’origine est {best} : l’image est moins nette. À régler dans Paramètres → Système → Affichage.", "{name} shows {now} although its native resolution is {best}: the picture is less sharp. Change it in Settings → System → Display."),
     ("adv.screen.hz", "{name} tourne à {now} alors qu’il peut monter à {best} à cette définition. À régler dans Paramètres → Système → Affichage → Affichage avancé.", "{name} runs at {now} although it can reach {best} at this resolution. Change it in Settings → System → Display → Advanced display."),
+    ("tray.eject", "Éjecter {name}", "Eject {name}"),
+    ("ev.loose", "Déconnexions à répétition", "Keeps disconnecting"),
+    ("ej.ok", "Peut être débranché", "Safe to unplug"),
+    ("ej.okBody", "{name} peut être retiré en toute sécurité.", "{name} can be safely removed."),
+    ("ej.busy", "Éjection impossible", "Cannot eject"),
+    ("ej.busyApp", "{app} utilise encore ce disque. Fermez-le puis réessayez.", "{app} is still using this drive. Close it and try again."),
+    ("ej.busyAny", "Un programme utilise encore ce disque. Fermez les fichiers ouverts puis réessayez.", "A program is still using this drive. Close any open files and try again."),
+    ("ej.gone", "Le disque est déjà débranché.", "The drive is already unplugged."),
+    ("ej.failed", "Windows refuse d’éjecter ce disque pour le moment.", "Windows refuses to eject this drive for now."),
+    ("adv.charger", "Chargeur trop faible", "Charger too weak"),
+    ("adv.charger.text", "La batterie se vide d’environ {w} W alors que le PC est branché. Essayez le chargeur d’origine ou un plus puissant, un autre câble ou une autre prise. C’est normal si vous avez limité la charge de la batterie.", "The battery is losing about {w} W although the PC is plugged in. Try the original charger or a more powerful one, another cable or another port. This is normal if you have limited the battery charge."),
+    ("adv.loose", "Déconnexions à répétition", "Keeps disconnecting"),
+    ("adv.loose.cable", "{name} : {n} déconnexions en dix minutes. Sans doute un faux contact : essayez un autre câble ou une autre prise. Ses notifications sont en pause.", "{name}: {n} disconnections in ten minutes. Probably a loose connection: try another cable or another port. Its notifications are paused."),
+    ("adv.loose.radio", "{name} : {n} déconnexions en dix minutes. Sa pile est peut‑être faible, ou l’appareil trop loin du PC. Ses notifications sont en pause.", "{name}: {n} disconnections in ten minutes. Its battery may be low, or the device too far from the PC. Its notifications are paused."),
+    ("adv.loose.charger", "{name} : {n} coupures en dix minutes. Vérifiez que la fiche est bien enfoncée et que le câble n’est pas abîmé. Ses notifications sont en pause.", "{name}: {n} power cuts in ten minutes. Check that the plug is pushed all the way in and that the cable is not damaged. Its notifications are paused."),
+    ("adv.loose.one", "Un autre appareil de la même prise fait pareil : le hub ou son câble est sans doute en cause.", "Another device on the same port does the same: the hub or its cable is probably to blame."),
+    ("adv.loose.many", "{n} autres appareils de la même prise font pareil : le hub ou son câble est sans doute en cause.", "{n} other devices on the same port do the same: the hub or its cable is probably to blame."),
+    ("adv.keyboard", "Nouveau clavier", "New keyboard"),
+    ("adv.keyboard.text", "{name} se présente comme un clavier et n’avait jamais été branché ici. Il peut donc taper à votre place : si ce n’est ni votre clavier, ni votre souris, ni un récepteur sans fil, débranchez‑le.", "{name} shows up as a keyboard and had never been plugged in here. It could type on your behalf: if it is not your keyboard, your mouse or a wireless receiver, unplug it."),
     ("adv.power", "Prise très sollicitée", "Port under strain"),
     ("adv.power.text", "Les appareils branchés sur {port} demandent jusqu’à {w} W, plus que les {max} W qu’elle garantit. Si l’un d’eux se déconnecte tout seul, utilisez un hub alimenté.", "The devices on {port} ask for up to {w} W, more than the {max} W it guarantees. If one of them disconnects by itself, use a powered hub."),
 ];
@@ -183,6 +203,48 @@ impl Text {
         }
     }
 
+    /// Appareil dont parle un conseil, même s'il est absent de l'instantané
+    fn advice_device(&self, a: &Advice, s: &Snapshot) -> String {
+        match (a.device_id.as_deref().and_then(|id| s.device(id)), &a.device) {
+            (Some(d), _) => self.device_name(d),
+            (None, Some(e)) => self.event_name(e),
+            _ => String::new(),
+        }
+    }
+
+    /// Disques à proposer dans le menu de l'icône : (identifiant, « Éjecter Ultra USB 3.0 (E:) »)
+    pub fn eject_items(&self, e: &Engine) -> Vec<(String, String)> {
+        e.drives()
+            .into_iter()
+            .map(|(d, letters)| {
+                let mut name = self.device_name(d);
+                if !letters.is_empty() {
+                    name.push_str(&format!(" ({})", letters.join(" ")));
+                }
+                // Dans un menu Windows, « & » souligne la lettre suivante : doublé, il s'affiche tel quel
+                (d.id.clone(), self.t("tray.eject", &[("name", name)]).replace('&', "&&"))
+            })
+            .collect()
+    }
+
+    /// Résultat d'une éjection demandée depuis l'icône : (titre, texte). Windows dit qui bloque : un programme (veto 3, avec
+    /// son chemin), un service, un fichier ouvert…
+    pub fn ejected(&self, name: &str, ok: bool, code: u32, veto: i32, veto_name: &str) -> (String, String) {
+        if ok {
+            return (self.t("ej.ok", &[]), self.t("ej.okBody", &[("name", name.into())]));
+        }
+        let file = veto_name.rsplit(['\\', '/']).next().unwrap_or("");
+        let app = file.get(..file.len().saturating_sub(4)).filter(|_| file.to_ascii_lowercase().ends_with(".exe")).unwrap_or(file);
+        let why = match (code, veto) {
+            (13, _) => self.t("ej.gone", &[]),
+            (_, 3) if !app.is_empty() => self.t("ej.busyApp", &[("app", app.into())]),
+            (_, v) if v > 0 => self.t("ej.busyAny", &[]),
+            _ => self.t("ej.failed", &[]),
+        };
+        // Disque parti entre-temps : son nom n'est plus connu
+        (self.t("ej.busy", &[]), if name.is_empty() { why } else { format!("{name} : {why}") })
+    }
+
     /// Conseil lisible : (titre, texte)
     pub fn advice(&self, a: &Advice, s: &Snapshot) -> (String, String) {
         let place = |id: &Option<String>| id.as_deref().and_then(|id| s.port(id)).map(|p| self.port_of(p)).unwrap_or_default();
@@ -192,7 +254,21 @@ impl Text {
                 self.t("adv.power.text", &[("port", place(&a.port_ref)), ("w", self.num(a.watts.unwrap_or(0.0), 1)), ("max", self.num(a.budget_w.unwrap_or(0.0), 1))]),
             );
         }
-        let name = a.device_id.as_deref().and_then(|id| s.device(id)).map(|d| self.device_name(d)).unwrap_or_default();
+        if a.kind == "charger" {
+            return (self.t("adv.charger", &[]), self.t("adv.charger.text", &[("w", self.num(a.watts.unwrap_or(0.0), 1))]));
+        }
+        let name = self.advice_device(a, s);
+        if a.kind == "keyboard" {
+            return (self.t("adv.keyboard", &[]), self.t("adv.keyboard.text", &[("name", name)]));
+        }
+        if a.kind == "loose" {
+            let mut text = self.t(&format!("adv.loose.{}", a.cause.as_deref().unwrap_or("cable")), &[("n", a.count.unwrap_or(0).to_string()), ("name", name)]);
+            if let Some(n) = a.others.filter(|n| *n > 0) {
+                text.push(' ');
+                text.push_str(&self.t(if n > 1 { "adv.loose.many" } else { "adv.loose.one" }, &[("n", n.to_string())]));
+            }
+            return (self.t("adv.loose", &[]), text);
+        }
         if a.kind == "screen" {
             let text = |v: &Option<String>| v.clone().unwrap_or_default();
             return (self.t("adv.screen", &[]), self.t(&format!("adv.screen.{}", a.cause.as_deref().unwrap_or("hz")), &[("name", name), ("now", text(&a.now)), ("best", text(&a.best))]));
@@ -225,6 +301,18 @@ mod tests {
     }
 
     #[test]
+    fn resultat_d_une_ejection() {
+        let fr = Text::new(Lang::Fr);
+        assert_eq!(fr.ejected("Clé rouge", true, 0, 0, "").1, "Clé rouge peut être retiré en toute sécurité.");
+        assert_eq!(fr.ejected("Clé", false, 23, 3, r"C:\Program Files\VLC\vlc.exe").1, "Clé : vlc utilise encore ce disque. Fermez-le puis réessayez.");
+        assert_eq!(fr.ejected("Clé", false, 23, 3, "").1, format!("Clé : {}", fr.t("ej.busyAny", &[])));
+        assert_eq!(fr.ejected("Clé", false, 23, 6, r"STORAGE\Volume").1, format!("Clé : {}", fr.t("ej.busyAny", &[])));
+        assert_eq!(fr.ejected("Clé", false, 13, 0, "").1, format!("Clé : {}", fr.t("ej.gone", &[])));
+        assert_eq!(fr.ejected("Clé", false, 23, 0, "é").1, format!("Clé : {}", fr.t("ej.failed", &[])));
+        assert_eq!(fr.ejected("", false, 13, 0, "").1, fr.t("ej.gone", &[]));
+    }
+
+    #[test]
     fn texte_d_un_conseil() {
         let fr = Text::new(Lang::Fr);
         let mut s = Snapshot { ports: vec![Port { id: "a2".into(), kind: "usb-a".into(), n: Some(2), ..Default::default() }, Port { id: "a3".into(), kind: "usb-a".into(), usb3: true, ..Default::default() }], ..Default::default() };
@@ -237,6 +325,15 @@ mod tests {
         assert_eq!(text, "Disque photos fonctionne à 480 Mbit/s alors qu’il est compatible 5 Gbit/s : la prise USB‑A 2.0 n°2 est en USB 2. À brancher plutôt sur la prise USB‑A 3.");
         let a = Advice { kind: "screen".into(), device_id: Some("X".into()), cause: Some("hz".into()), now: Some("60 Hz".into()), best: Some("144 Hz".into()), ..Default::default() };
         assert!(fr.advice(&a, &s).1.starts_with("Disque photos tourne à 60 Hz alors qu’il peut monter à 144 Hz"));
+        // Appareil absent de l'instantané : le conseil sait le nommer
+        let about = serde_json::json!({ "name": "Souris", "nameKey": null, "alias": "Ma souris", "category": "mouse", "connection": "usb" });
+        let a = Advice { kind: "loose".into(), device_id: Some("PARTI".into()), cause: Some("cable".into()), count: Some(4), others: Some(2), device: Some(about), ..Default::default() };
+        let (title, text) = fr.advice(&a, &s);
+        assert_eq!(title, "Déconnexions à répétition");
+        assert!(text.starts_with("Ma souris : 4 déconnexions en dix minutes.") && text.contains(" 2 autres appareils de la même prise"), "{text}");
+        assert!(fr.advice(&Advice { others: Some(1), ..a }, &s).1.contains(" Un autre appareil de la même prise"));
+        let a = Advice { kind: "charger".into(), watts: Some(6.24), ..Default::default() };
+        assert!(fr.advice(&a, &s).1.starts_with("La batterie se vide d’environ 6,2 W"));
         assert_eq!(Lang::resolve("auto", "fr-CA"), Lang::Fr);
         assert_eq!(Lang::resolve("auto", "de-DE"), Lang::En);
     }

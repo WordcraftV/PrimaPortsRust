@@ -63,8 +63,12 @@ fn debit_en_direct_releve_rapide() {
 
 #[test]
 fn alimentation_instantanee_et_sorties_video() {
-    use primaports_core::collect::system::{display_targets, power_now};
+    use primaports_core::collect::system::{battery, display_targets, power_now};
     let p = power_now();
+    // Usure de la batterie : une valeur plausible, ou rien
+    let b = battery();
+    eprintln!("batterie : {:?}, santé {:?}", b, b.as_ref().and_then(|b| b.health()));
+    assert!(b.is_none_or(|b| b.health().is_none_or(|h| (5..=100).contains(&h)) && b.cycles.is_none_or(|n| n > 0)));
     eprintln!("alimentation : secteur {}, batterie {}, {:?} W", p.on_ac, p.has_battery, p.draw_w);
     assert!(p.draw_w.is_none() || (!p.on_ac && p.has_battery));
     eprintln!("portable : {}", primaports_core::collect::system::is_laptop());

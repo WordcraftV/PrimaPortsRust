@@ -77,11 +77,14 @@
       'power.unplugged': 'Débranché', 'power.rechargeRow': 'Recharge batterie', 'power.idle': 'Au repos',
       'power.pcRow': 'PC (estimé)', 'power.measuredOn': 'mesuré sur batterie, {when}', 'power.notMeasured': 'Pas encore mesuré',
       'power.usbRow': 'Appareils USB (max déclaré)', 'power.battery': 'Batterie', 'power.energy': 'Énergie stockée',
+      'power.health': 'Santé', 'power.health.good': 'bonne', 'power.health.fair': 'correcte', 'power.health.poor': 'fatiguée',
+      'power.healthOf': 'de la capacité d’origine', 'power.cycles': 'Cycles de charge',
+      'power.draining': 'La batterie se vide de {w} W', 'power.fromBattery': 'La batterie en fournit {w} W',
       'power.voltage': 'Tension', 'power.runtime': 'Autonomie estimée', 'power.chargerInput': 'Puissance du chargeur en watts',
       'power.save': 'OK', 'power.cancel': 'Annuler', 'power.range': 'Puissance attendue entre 5 et 300 W.',
       'log.title': 'Activité', 'log.clear': 'Effacer', 'log.empty': 'Branchez ou débranchez un appareil : il apparaîtra ici.', 'log.export': 'Exporter', 'log.search': 'Rechercher dans l’activité', 'log.filter': 'Événements affichés', 'log.all': 'Tout', 'log.noResult': 'Aucun événement ne correspond.',
       'export.logCols': ['Date', 'Événement', 'Appareil', 'Type', 'Prise'], 'log.yesterday': 'hier, {time}', 'log.date': '{date}, {time}',
-      'ev.added': 'Branché', 'ev.removed': 'Débranché', 'ev.exported': 'Exporté', 'ev.copied': 'Rapport copié', 'ev.clipboard': 'Presse-papiers',
+      'ev.added': 'Branché', 'ev.removed': 'Débranché', 'ev.loose': 'Déconnexions à répétition', 'ev.exported': 'Exporté', 'ev.copied': 'Rapport copié', 'ev.clipboard': 'Presse-papiers',
       'cat.storage': 'Stockage', 'cat.display': 'Écran', 'cat.keyboard': 'Clavier', 'cat.mouse': 'Souris', 'cat.gamepad': 'Manette', 'cat.audio': 'Audio',
       'cat.camera': 'Caméra', 'cat.phone': 'Téléphone', 'cat.network': 'Réseau', 'cat.printer': 'Imprimante', 'cat.power': 'Alimentation',
       'cat.usb': 'Périphérique',
@@ -138,23 +141,25 @@
       'net.graph': 'Débit reçu et envoyé sur la dernière minute', 'info.charge': 'Recharge de la batterie',
       'info.charge.full': 'Batterie pleine, maintien', 'info.windowsId': 'Identifiant Windows',
       'size.units': ['o', 'Ko', 'Mo', 'Go', 'To'],
-      'tray.open': 'Ouvrir PrimaPorts', 'tray.refresh': 'Réanalyser', 'tray.login': 'Lancer au démarrage de Windows', 'tray.quit': 'Quitter',
+      'tray.open': 'Ouvrir PrimaPorts', 'tray.refresh': 'Réanalyser', 'tray.eject': 'Éjecter {name}', 'tray.login': 'Lancer au démarrage de Windows', 'tray.quit': 'Quitter',
       'tray.tooltip': 'PrimaPorts — {n} port actif', 'tray.tooltipMany': 'PrimaPorts — {n} ports actifs',
       'notif.stillRunning': 'PrimaPorts reste actif', 'notif.stillRunningBody': 'Il continue de surveiller vos ports depuis la zone de notification.',
       'export.report': 'PrimaPorts — {name}', 'export.generated': 'Généré le {date}', 'export.ports': 'PRISES', 'export.free': 'libre',
       'export.devices': 'APPAREILS CONNECTÉS', 'export.power': 'ALIMENTATION', 'export.batteryAt': 'batterie {p} %',
-      'export.recharge': 'Recharge : {w} W', 'export.draw': 'Consommation : {w} W', 'export.usb': 'Appareils USB (max déclaré) : {w} W',
+      'export.recharge': 'Recharge : {w} W', 'export.draw': 'Consommation : {w} W', 'export.health': 'Santé de la batterie : {p} % de la capacité d’origine', 'export.cycles': 'Cycles de charge : {n}', 'export.usb': 'Appareils USB (max déclaré) : {w} W',
       'export.cols': ['Appareil', 'Type', 'Marque', 'Prise', 'Vitesse', 'Puissance (W)', 'Batterie (%)', 'Identifiant'],
       'export.filter.csv': 'Tableur CSV', 'export.filter.json': 'Données JSON', 'export.filter.txt': 'Texte',
       'menu.settings': 'Paramètres…', 'bar.settings': 'Paramètres',
       'win.minimize': 'Réduire', 'win.maximize': 'Agrandir', 'win.close': 'Fermer (PrimaPorts reste près de l’horloge)',
       'tab.appearance': 'Apparence', 'tab.general': 'Paramètres',
       'set.notif': 'Notifications', 'set.notify': 'Notifications Windows', 'set.notify.d': 'Quand la fenêtre est cachée ou en arrière-plan.',
-      'set.notifyPlug': 'Branchements et débranchements', 'set.notifyAdvice': 'Conseils (appareil ralenti, prise trop sollicitée)',
+      'set.notifyPlug': 'Branchements et débranchements', 'set.notifyAdvice': 'Conseils (appareil ralenti, chargeur trop faible…)',
       'set.muted': 'Appareils silencieux', 'set.muted.none': 'Aucun. Coupez les notifications d’un appareil depuis sa fiche.', 'set.unmute': 'Réactiver',
       'set.advice': 'Conseils', 'set.advice.show': 'Afficher les conseils',
-      'set.advice.d': 'Prise, câble ou hub qui ralentit un appareil ; prise qui doit fournir trop de courant ; écran en dessous de sa définition ou de sa fréquence.',
+      'set.advice.d': 'Prise, câble ou hub qui ralentit un appareil ; prise qui doit fournir trop de courant ; écran en dessous de sa définition ou de sa fréquence ; chargeur trop faible ; appareil qui se déconnecte sans arrêt.',
       'set.advice.restore': 'Réafficher les conseils masqués ({n})',
+      'set.security': 'Sécurité', 'set.keyboard': 'Prévenir quand un nouveau clavier est branché',
+      'set.keyboard.d': 'Une clé USB piégée peut se faire passer pour un clavier et taper à votre place. PrimaPorts vous prévient, sans rien bloquer.',
       'set.shortcut': 'Raccourci clavier', 'set.shortcut.on': 'Ouvrir PrimaPorts depuis n’importe où',
       'set.shortcut.d': 'Le raccourci affiche ou cache la fenêtre, même quand PrimaPorts est dans la zone de notification.',
       'set.startup': 'Démarrage',
@@ -172,6 +177,16 @@
       'adv.screen': 'Écran sous-employé',
       'adv.screen.size': '{name} affiche {now} alors que sa définition d’origine est {best} : l’image est moins nette. À régler dans Paramètres → Système → Affichage.',
       'adv.screen.hz': '{name} tourne à {now} alors qu’il peut monter à {best} à cette définition. À régler dans Paramètres → Système → Affichage → Affichage avancé.',
+      'adv.charger': 'Chargeur trop faible',
+      'adv.charger.text': 'La batterie se vide d’environ {w} W alors que le PC est branché. Essayez le chargeur d’origine ou un plus puissant, un autre câble ou une autre prise. C’est normal si vous avez limité la charge de la batterie.',
+      'adv.loose': 'Déconnexions à répétition',
+      'adv.loose.cable': '{name} : {n} déconnexions en dix minutes. Sans doute un faux contact : essayez un autre câble ou une autre prise. Ses notifications sont en pause.',
+      'adv.loose.radio': '{name} : {n} déconnexions en dix minutes. Sa pile est peut‑être faible, ou l’appareil trop loin du PC. Ses notifications sont en pause.',
+      'adv.loose.charger': '{name} : {n} coupures en dix minutes. Vérifiez que la fiche est bien enfoncée et que le câble n’est pas abîmé. Ses notifications sont en pause.',
+      'adv.loose.one': 'Un autre appareil de la même prise fait pareil : le hub ou son câble est sans doute en cause.',
+      'adv.loose.many': '{n} autres appareils de la même prise font pareil : le hub ou son câble est sans doute en cause.',
+      'adv.keyboard': 'Nouveau clavier',
+      'adv.keyboard.text': '{name} se présente comme un clavier et n’avait jamais été branché ici. Il peut donc taper à votre place : si ce n’est ni votre clavier, ni votre souris, ni un récepteur sans fil, débranchez‑le.',
       'adv.power': 'Prise très sollicitée',
       'adv.power.text': 'Les appareils branchés sur {port} demandent jusqu’à {w} W, plus que les {max} W qu’elle garantit. Si l’un d’eux se déconnecte tout seul, utilisez un hub alimenté.',
       'act.rename': 'Renommer', 'act.rename.label': 'Nom de l’appareil', 'act.rename.reset': 'Nom d’origine',
@@ -258,11 +273,14 @@
       'power.unplugged': 'Unplugged', 'power.rechargeRow': 'Battery charging', 'power.idle': 'Idle',
       'power.pcRow': 'PC (estimated)', 'power.measuredOn': 'measured on battery, {when}', 'power.notMeasured': 'Not measured yet',
       'power.usbRow': 'USB devices (declared max)', 'power.battery': 'Battery', 'power.energy': 'Stored energy',
+      'power.health': 'Health', 'power.health.good': 'good', 'power.health.fair': 'fair', 'power.health.poor': 'worn',
+      'power.healthOf': 'of the original capacity', 'power.cycles': 'Charge cycles',
+      'power.draining': 'The battery is losing {w} W', 'power.fromBattery': 'The battery supplies {w} W of it',
       'power.voltage': 'Voltage', 'power.runtime': 'Estimated runtime', 'power.chargerInput': 'Charger wattage',
       'power.save': 'OK', 'power.cancel': 'Cancel', 'power.range': 'Expected between 5 and 300 W.',
       'log.title': 'Activity', 'log.clear': 'Clear', 'log.empty': 'Plug or unplug a device: it will show up here.', 'log.export': 'Export', 'log.search': 'Search the activity', 'log.filter': 'Events shown', 'log.all': 'All', 'log.noResult': 'No matching event.',
       'export.logCols': ['Date', 'Event', 'Device', 'Type', 'Port'], 'log.yesterday': 'yesterday, {time}', 'log.date': '{date}, {time}',
-      'ev.added': 'Plugged in', 'ev.removed': 'Unplugged', 'ev.exported': 'Exported', 'ev.copied': 'Report copied', 'ev.clipboard': 'Clipboard',
+      'ev.added': 'Plugged in', 'ev.removed': 'Unplugged', 'ev.loose': 'Keeps disconnecting', 'ev.exported': 'Exported', 'ev.copied': 'Report copied', 'ev.clipboard': 'Clipboard',
       'cat.storage': 'Storage', 'cat.display': 'Display', 'cat.keyboard': 'Keyboard', 'cat.mouse': 'Mouse', 'cat.gamepad': 'Controller', 'cat.audio': 'Audio',
       'cat.camera': 'Camera', 'cat.phone': 'Phone', 'cat.network': 'Network', 'cat.printer': 'Printer', 'cat.power': 'Power',
       'cat.usb': 'Device',
@@ -319,23 +337,25 @@
       'net.graph': 'Received and sent throughput over the last minute', 'info.charge': 'Battery charging',
       'info.charge.full': 'Battery full, maintaining', 'info.windowsId': 'Windows identifier',
       'size.units': ['B', 'KB', 'MB', 'GB', 'TB'],
-      'tray.open': 'Open PrimaPorts', 'tray.refresh': 'Rescan', 'tray.login': 'Start with Windows', 'tray.quit': 'Quit',
+      'tray.open': 'Open PrimaPorts', 'tray.refresh': 'Rescan', 'tray.eject': 'Eject {name}', 'tray.login': 'Start with Windows', 'tray.quit': 'Quit',
       'tray.tooltip': 'PrimaPorts — {n} active port', 'tray.tooltipMany': 'PrimaPorts — {n} active ports',
       'notif.stillRunning': 'PrimaPorts is still running', 'notif.stillRunningBody': 'It keeps watching your ports from the notification area.',
       'export.report': 'PrimaPorts — {name}', 'export.generated': 'Generated on {date}', 'export.ports': 'PORTS', 'export.free': 'free',
       'export.devices': 'CONNECTED DEVICES', 'export.power': 'POWER', 'export.batteryAt': 'battery {p}%',
-      'export.recharge': 'Charging: {w} W', 'export.draw': 'Consumption: {w} W', 'export.usb': 'USB devices (declared max): {w} W',
+      'export.recharge': 'Charging: {w} W', 'export.draw': 'Consumption: {w} W', 'export.health': 'Battery health: {p}% of the original capacity', 'export.cycles': 'Charge cycles: {n}', 'export.usb': 'USB devices (declared max): {w} W',
       'export.cols': ['Device', 'Type', 'Brand', 'Port', 'Speed', 'Power (W)', 'Battery (%)', 'Identifier'],
       'export.filter.csv': 'CSV spreadsheet', 'export.filter.json': 'JSON data', 'export.filter.txt': 'Text',
       'menu.settings': 'Settings…', 'bar.settings': 'Settings',
       'win.minimize': 'Minimize', 'win.maximize': 'Maximize', 'win.close': 'Close (PrimaPorts stays in the notification area)',
       'tab.appearance': 'Appearance', 'tab.general': 'Settings',
       'set.notif': 'Notifications', 'set.notify': 'Windows notifications', 'set.notify.d': 'When the window is hidden or in the background.',
-      'set.notifyPlug': 'Plugging and unplugging', 'set.notifyAdvice': 'Tips (slowed-down device, overloaded port)',
+      'set.notifyPlug': 'Plugging and unplugging', 'set.notifyAdvice': 'Tips (slowed-down device, weak charger…)',
       'set.muted': 'Silenced devices', 'set.muted.none': 'None. Silence a device from its details.', 'set.unmute': 'Unsilence',
       'set.advice': 'Tips', 'set.advice.show': 'Show tips',
-      'set.advice.d': 'A port, cable or hub slowing a device down; a port asked for too much power; a display below its resolution or refresh rate.',
+      'set.advice.d': 'A port, cable or hub slowing a device down; a port asked for too much power; a display below its resolution or refresh rate; a charger that is too weak; a device that keeps disconnecting.',
       'set.advice.restore': 'Show hidden tips again ({n})',
+      'set.security': 'Security', 'set.keyboard': 'Warn me when a new keyboard is plugged in',
+      'set.keyboard.d': 'A rigged USB stick can pass itself off as a keyboard and type on your behalf. PrimaPorts warns you, without blocking anything.',
       'set.shortcut': 'Keyboard shortcut', 'set.shortcut.on': 'Open PrimaPorts from anywhere',
       'set.shortcut.d': 'The shortcut shows or hides the window, even when PrimaPorts sits in the notification area.',
       'set.startup': 'Startup',
@@ -353,6 +373,16 @@
       'adv.screen': 'Display below its best',
       'adv.screen.size': '{name} shows {now} although its native resolution is {best}: the picture is less sharp. Change it in Settings → System → Display.',
       'adv.screen.hz': '{name} runs at {now} although it can reach {best} at this resolution. Change it in Settings → System → Display → Advanced display.',
+      'adv.charger': 'Charger too weak',
+      'adv.charger.text': 'The battery is losing about {w} W although the PC is plugged in. Try the original charger or a more powerful one, another cable or another port. This is normal if you have limited the battery charge.',
+      'adv.loose': 'Keeps disconnecting',
+      'adv.loose.cable': '{name}: {n} disconnections in ten minutes. Probably a loose connection: try another cable or another port. Its notifications are paused.',
+      'adv.loose.radio': '{name}: {n} disconnections in ten minutes. Its battery may be low, or the device too far from the PC. Its notifications are paused.',
+      'adv.loose.charger': '{name}: {n} power cuts in ten minutes. Check that the plug is pushed all the way in and that the cable is not damaged. Its notifications are paused.',
+      'adv.loose.one': 'Another device on the same port does the same: the hub or its cable is probably to blame.',
+      'adv.loose.many': '{n} other devices on the same port do the same: the hub or its cable is probably to blame.',
+      'adv.keyboard': 'New keyboard',
+      'adv.keyboard.text': '{name} shows up as a keyboard and had never been plugged in here. It could type on your behalf: if it is not your keyboard, your mouse or a wireless receiver, unplug it.',
       'adv.power': 'Port under strain',
       'adv.power.text': 'The devices on {port} ask for up to {w} W, more than the {max} W it guarantees. If one of them disconnects by itself, use a powered hub.',
       'act.rename': 'Rename', 'act.rename.label': 'Device name', 'act.rename.reset': 'Original name',
@@ -396,6 +426,8 @@
       if (bps < 1e9) return `${num(bps / 1e6, bps < 1e8 ? 1 : 0)} Mbit/s`;
       return `${num(bps / 1e9, 2)} Gbit/s`;
     };
+    // Santé de la batterie : « 87 % · bonne »
+    const health = v => `${v} % · ${t('power.health.' + (v >= 80 ? 'good' : v >= 60 ? 'fair' : 'poor'))}`;
     const signal = v => `${v} % · ${t('info.signal.' + (v >= 80 ? 4 : v >= 60 ? 3 : v >= 40 ? 2 : 1))}`;
     const WIFI_IEEE = { 4: 'n', 5: 'ac', 6: 'ax', 7: 'be' };
     const usbGen = mbps => mbps >= 5000 ? 'USB 3' : mbps >= 480 ? 'USB 2.0' : 'USB 1.1';
@@ -442,11 +474,23 @@
       const port = id => snap.ports.find(p => p.id === id);
       const place = p => p ? portLabel(p) + (where && where(p.id) ? ` (${where(p.id)})` : '') : '';
       if (a.kind === 'power') return { title: t('adv.power'), text: t('adv.power.text', { port: place(port(a.portRef)), w: num(a.watts), max: num(a.budgetW) }) };
-      const d = snap.devices.find(x => x.id === a.deviceId);
+      if (a.kind === 'charger') return { title: t('adv.charger'), text: t('adv.charger.text', { w: num(a.watts || 0) }) };
+      const d = snap.devices.find(x => x.id === a.deviceId) || a.device;   // appareil absent : le conseil sait le nommer
+      if (a.kind === 'keyboard') return { title: t('adv.keyboard'), text: t('adv.keyboard.text', { name: d ? deviceName(d) : '' }) };
+      if (a.kind === 'loose') {
+        const more = a.others ? ' ' + t(a.others > 1 ? 'adv.loose.many' : 'adv.loose.one', { n: a.others }) : '';
+        return { title: t('adv.loose'), text: t('adv.loose.' + a.cause, { name: d ? deviceName(d) : '', n: a.count }) + more };
+      }
       if (a.kind === 'screen') return { title: t('adv.screen'), text: t('adv.screen.' + a.cause, { name: d ? deviceName(d) : '', now: a.now, best: a.best }) };
       let text = t('adv.speed.' + a.cause, { name: d ? deviceName(d) : '', rate: rate(a.mbps), cap: rate(a.capableMbps), port: place(port(a.portRef)) });
       if (a.better && port(a.better)) text += ' ' + t('adv.speed.better', { port: place(port(a.better)) });
       return { title: t('adv.speed'), text };
+    }
+    /** Résultat d'une éjection : { title, text }. Windows dit qui bloque : un programme (veto 3, avec son chemin), un service… */
+    function ejected(name, r) {
+      if (r.ok) return { title: t('ej.ok'), text: t('ej.okBody', { name }) };
+      const app = r.veto === 3 && r.vetoName ? r.vetoName.split(/[\\/]/).pop().replace(/\.exe$/i, '') : '';
+      return { title: t('ej.busy'), text: r.code === 13 ? t('ej.gone') : app ? t('ej.busyApp', { app }) : t(r.veto > 0 ? 'ej.busyAny' : 'ej.failed') };
     }
     // Affichage d'un écran : « 2560 × 1440 · 144 Hz »
     const mode = m => `${m.w} × ${m.h}` + (m.hz > 1 ? ` · ${m.hz} Hz` : '');
@@ -502,7 +546,7 @@
       return rows;
     }
 
-    return { lang, locale: S.locale, t, num, size, rate, bitrate, signal, speed, mode, portLabel, portStandard, connLabel, deviceName, originalName, category, infoRows, advice, error };
+    return { lang, locale: S.locale, t, num, size, rate, bitrate, signal, speed, health, mode, portLabel, portStandard, connLabel, deviceName, originalName, category, infoRows, advice, ejected, error };
   }
 
   return { create, resolve, languages: ['fr', 'en'], keys: lang => Object.keys(STRINGS[lang] || {}) };

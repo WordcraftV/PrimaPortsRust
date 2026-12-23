@@ -109,6 +109,9 @@ fn main() {
         .expect("PrimaPorts n'a pas pu démarrer")
         .run(|app, event| {
             if let RunEvent::Exit = event {
+                if let Some(s) = app.try_state::<SharedState>() {
+                    s.engine.lock().unwrap().close();
+                }
                 log::stop();
             }
             // Toutes les fenêtres fermées (ou détruites pour libérer la mémoire) : PrimaPorts reste près de l'horloge

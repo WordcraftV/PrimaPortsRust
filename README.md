@@ -35,11 +35,12 @@ prise est utilisée, par quoi, à quelle vitesse et avec quelle puissance**.
 - **Stations d'accueil** : un dock USB‑C (Lenovo, Dell, HP, générique…), USB (DisplayLink) ou Thunderbolt apparaît comme un seul appareil, avec ses écrans, son Ethernet et ce qui est branché dessus rangés en dessous. Une seule notification quand on le branche ou le débranche.
 - **Appareils connectés** : souris, claviers, clés USB et disques, écrans, casques, téléphones… avec la prise exacte, la vitesse négociée (12 Mbit/s, 480 Mbit/s, 5 Gbit/s…) et la puissance que chaque appareil USB demande.
 - **Écrans** : définition, fréquence, entrée utilisée, prise qui le porte et consommation mesurée sur batterie.
-- **Conseils** : PrimaPorts signale un appareil qui tourne moins vite qu'il ne le pourrait (SSD sur une prise USB 2, hub ou câble trop lent) en proposant une prise libre plus rapide, et une prise qui doit fournir plus de courant qu'elle n'en garantit (hub non alimenté chargé de disques), et un écran réglé en dessous de sa définition ou de sa fréquence.
+- **Conseils** : PrimaPorts signale un appareil qui tourne moins vite qu'il ne le pourrait (SSD sur une prise USB 2, hub ou câble trop lent) en proposant une prise libre plus rapide, une prise qui doit fournir plus de courant qu'elle n'en garantit (hub non alimenté chargé de disques), un écran réglé en dessous de sa définition ou de sa fréquence, un chargeur trop faible (la batterie se vide alors que le PC est branché) et un appareil qui se déconnecte sans arrêt (faux contact, câble abîmé, pile faible) : un seul conseil, au lieu d'une pluie de notifications.
+- **Nouveau clavier** : une clé USB piégée peut se faire passer pour un clavier et taper à votre place. PrimaPorts prévient quand un appareil jamais vu sur ce PC se présente comme un clavier, sans rien bloquer.
 - **Schéma du PC** : placez une fois chaque prise sur le côté du PC où elle se trouve (glisser-déposer ou clavier) ; les prises libres et occupées se repèrent d'un coup d'œil, et les conseils disent « à droite », « à l'arrière »…
-- **Vos appareils** : renommez-les (« Disque photos »), coupez les notifications d'un appareil bavard, éjectez un disque USB en toute sécurité depuis sa fiche (PrimaPorts dit quel programme bloque, le cas échéant).
+- **Vos appareils** : renommez-les (« Disque photos »), coupez les notifications d'un appareil bavard, éjectez un disque USB en toute sécurité depuis sa fiche ou d'un clic droit sur l'icône près de l'horloge (PrimaPorts dit quel programme bloque, le cas échéant).
 - **Bluetooth** : seuls les appareils réellement connectés apparaissent, avec leur niveau de batterie quand ils le communiquent.
-- **Alimentation** : puissance tirée du chargeur, recharge de la batterie, consommation du PC mesurée sur batterie, capacité et tension de la batterie.
+- **Alimentation** : puissance tirée du chargeur, recharge de la batterie, consommation du PC mesurée sur batterie, capacité, tension, santé (ce qu'il reste de la capacité d'origine) et cycles de charge de la batterie.
 - **Temps réel** : un appareil apparaît dès qu'on le branche et disparaît dès qu'on le retire. Le journal d'activité garde la trace de chaque branchement, avec recherche, filtre et export.
 - **Discret** : fermer la fenêtre la range près de l'horloge. PrimaPorts continue de veiller et envoie une notification Windows à chaque branchement.
 - **À votre style** : six styles prêts à l'emploi (Prima, Bureau, Néon, Rétro, Bonbon, Nuit) ou un réglage fin : mode clair, sombre ou automatique, 8 couleurs d'accent ou une couleur libre, 4 ambiances, 4 packs d'icônes (Contour, Duo, Couleurs, Emoji), 4 logos (aussi pour l'icône près de l'horloge), coins, densité et police.
@@ -80,8 +81,9 @@ PrimaPorts affiche son interface avec WebView2, déjà présent sur Windows 10 e
 | Passer du français à l'anglais | Bouton **FR / EN** en haut à droite |
 | Changer de style, de couleurs, d'icônes ou de logo | Bouton palette en haut à droite, ou menu **…** → *Personnaliser l'apparence* |
 | Renommer, couper les notifications, éjecter | Fiche de l'appareil (cliquer sur sa ligne) |
+| Éjecter un disque sans ouvrir la fenêtre | Clic droit sur l'icône près de l'horloge → *Éjecter…* |
 | Placer les prises sur le schéma du PC | « Prises du PC » → bouton schéma → *Placer* |
-| Notifications, conseils, raccourci, démarrage | Menu **…** → *Paramètres* (ou `Ctrl ,`) |
+| Notifications, conseils, sécurité, raccourci, démarrage | Menu **…** → *Paramètres* (ou `Ctrl ,`) |
 | Exporter | Menu **…** en haut à droite |
 | Réanalyser · Rechercher · Zoom | `F5` · `Ctrl K` · `Ctrl +` / `Ctrl -` / `Ctrl 0` |
 | Quitter vraiment | Clic droit sur l'icône près de l'horloge → *Quitter* |
@@ -117,6 +119,10 @@ Avant de partager un export sur un forum, cochez **Exports anonymes** dans le me
 - Windows ne communique pas la puissance échangée en USB Power Delivery. Pour un écran portable alimenté par le PC, **Mesurer sa consommation** (dans sa fiche) la mesure sur batterie (consommation du PC avec l'écran, puis sans) : une valeur indicative, retenue pour ce modèle d'écran.
 - Une station d'accueil est reconnue à ce qu'elle contient en plus d'un simple hub (appareil « Billboard » pour la vidéo, carte réseau, adaptateur DisplayLink). Une station Thunderbolt 3 a son propre contrôleur USB : PrimaPorts ne compte plus ses prises comme celles du PC, mais ne peut pas toujours dire sur quelle prise Thunderbolt du PC elle est branchée. Windows ne dit pas si c'est la station qui recharge le PC.
 - Les conseils de vitesse reposent sur ce que Windows sait de l'appareil (il le lit dans ses descripteurs USB). Les conseils de puissance comparent le maximum déclaré à ce qu'une prise garantit (2,5 W en USB 2, 4,5 W en USB 3, 7,5 W en USB‑C) : beaucoup de prises fournissent davantage, d'où la formulation prudente.
+- **Chargeur trop faible** : le conseil attend que la batterie se vide pendant au moins cinq minutes et perde 1 % de sa capacité ; une pointe de consommation ne le déclenche pas. Si vous avez limité la charge dans les réglages du fabricant, le PC peut se servir de la batterie exprès : masquez alors le conseil.
+- **Déconnexions à répétition** : trois retours en moins de trente secondes sur la même prise, en dix minutes. Les notifications de l'appareil sont alors en pause et l'activité ne garde que son dernier état, jusqu'à dix minutes de calme.
+- **Nouveau clavier** : beaucoup de souris, de récepteurs sans fil et de clés de sécurité se présentent aussi comme un clavier ; chacun est annoncé une seule fois. Ceux déjà branchés au premier lancement sont considérés comme les vôtres. PrimaPorts ne peut ni empêcher un appareil de taper, ni reconnaître une clé piégée qui copie l'identité exacte d'un clavier déjà connu et débranché.
+- La santé et les cycles viennent de la batterie elle-même : certains portables ne les donnent pas, et rien n'est alors affiché.
 - Le débit en direct n'est mesuré que fenêtre ouverte (une lecture des compteurs de Windows par seconde) : fenêtre fermée, rien ne tourne. Le Wi‑Fi et la 4G/5G ne déclenchent ni notification ni ligne dans le journal, puisqu'ils se connectent seuls (sortie de veille, changement de réseau). Le nom du réseau Wi‑Fi est retiré des exports anonymes.
 - En cas de doute, l'export JSON (menu **…**) contient une section `diagnostic` avec les données brutes des prises et des écrans.
 
@@ -155,7 +161,7 @@ Outils :
 
 | Dossier / fichier | Rôle |
 | --- | --- |
-| `crates/core/` | Cœur en Rust : collecte native (`collect/`), surveillance (`watch.rs`), prises et conseils (`ports.rs`), réglages et journal (`engine.rs`), journal de diagnostic (`log.rs`), textes des notifications (`text.rs`). |
+| `crates/core/` | Cœur en Rust : collecte native (`collect/`), surveillance (`watch.rs`), prises et conseils (`ports.rs`), ce qui demande plusieurs relevés (`alerts.rs` : chargeur, déconnexions, claviers), réglages et journal (`engine.rs`), journal de diagnostic (`log.rs`), textes des notifications (`text.rs`). |
 | `src-tauri/` | Application Tauri : icône près de l'horloge, fenêtre, notifications, raccourci global, démarrage avec Windows, commandes appelées par l'interface. |
 | `ui/` | Interface (HTML, CSS, JavaScript) ; `ui/bridge.js` la relie au programme Rust, `ui/i18n.js` contient les textes français et anglais. |
 | `ui/privacy.js` | Exports anonymes. |

@@ -1,6 +1,6 @@
 //! Écrans, batterie, réseau filaire, disques et volumes, ordinateur : lus directement auprès de Windows
 //! (sans WMI, bien plus rapide et sans service à réveiller).
-use crate::decode::{merge_batteries, Mode};
+use crate::decode::{cycles, merge_batteries, Mode};
 use crate::win::{from_wide, i32_at, multi_wide, u32_at, u64_at, wide, DevInfo, Handle, Key};
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -42,20 +42,34 @@ pub fn fingerprint(text: &str) -> String {
 }
 
 /// Écrans branchés (actifs ou non dans le bureau) et leur type de liaison
+/// Chemins d'affichage possibles. Pendant un branchement, leur nombre change parfois entre les deux appels : Windows répond
+/// que la place manque, et on redemande. Sans cela, tous les écrans sembleraient débranchés un instant.
+fn display_paths() -> Vec<DISPLAYCONFIG_PATH_INFO> {
+    for _ in 0..5 {
+        unsafe {
+            let (mut np, mut nm) = (0u32, 0u32);
+            if GetDisplayConfigBufferSizes(QDC_ALL_PATHS, &mut np, &mut nm) != ERROR_SUCCESS {
+                break;
+            }
+            let mut paths: Vec<DISPLAYCONFIG_PATH_INFO> = vec![std::mem::zeroed(); np as usize];
+            let mut modes: Vec<DISPLAYCONFIG_MODE_INFO> = vec![std::mem::zeroed(); nm as usize];
+            match QueryDisplayConfig(QDC_ALL_PATHS, &mut np, paths.as_mut_ptr(), &mut nm, modes.as_mut_ptr(), std::ptr::null_mut()) {
+                ERROR_SUCCESS => {
+                    paths.truncate(np as usize);
+                    return paths;
+                }
+                ERROR_INSUFFICIENT_BUFFER => std::thread::sleep(Duration::from_millis(20)),
+                _ => break,
+            }
+        }
+    }
+    Vec::new()
+}
+
 pub fn display_targets() -> Vec<Target> {
     let mut out: Vec<Target> = Vec::new();
     unsafe {
-        let (mut np, mut nm) = (0u32, 0u32);
-        if GetDisplayConfigBufferSizes(QDC_ALL_PATHS, &mut np, &mut nm) != ERROR_SUCCESS {
-            return out;
-        }
-        let mut paths: Vec<DISPLAYCONFIG_PATH_INFO> = vec![std::mem::zeroed(); np as usize];
-        let mut modes: Vec<DISPLAYCONFIG_MODE_INFO> = vec![std::mem::zeroed(); nm as usize];
-        if QueryDisplayConfig(QDC_ALL_PATHS, &mut np, paths.as_mut_ptr(), &mut nm, modes.as_mut_ptr(), std::ptr::null_mut()) != ERROR_SUCCESS {
-            return out;
-        }
-        paths.truncate(np as usize);
-        for p in &paths {
+        for p in &display_paths() {
             if p.targetInfo.targetAvailable == 0 {
                 continue; // rien de branché sur cette sortie
             }
@@ -243,10 +257,15 @@ fn read_battery(path: &str) -> Option<Battery> {
     if h.ioctl(IOCTL_BATTERY_QUERY_INFORMATION_, Some(&q), &mut info).is_some() {
         let relative = u32_at(&info, 0) & 0x4000_0000 != 0; // capacités en %, pas en mWh
         b.backup = u32_at(&info, 0) & 0x2000_0000 != 0; // BATTERY_IS_SHORT_TERM : onduleur
-        let full = u32_at(&info, 16);
+        // BATTERY_INFORMATION : capacité d'origine à l'octet 12, capacité pleine d'aujourd'hui à 16, cycles à 32
+        let (design, full) = (u32_at(&info, 12), u32_at(&info, 16));
         if !relative && full != 0 && full != UNKNOWN {
             b.full_mwh = Some(full);
         }
+        if full != UNKNOWN && design != 0 && design != UNKNOWN {
+            b.wear = Some((full, design));
+        }
+        b.cycles = cycles(u32_at(&info, 32));
     }
     // BATTERY_WAIT_STATUS { BatteryTag, Timeout, PowerState, LowCapacity, HighCapacity } → BATTERY_STATUS
     let mut w = [0u8; 20];

@@ -65,7 +65,8 @@
       };
     }
     // Conseils : mêmes alias que les appareils et les prises
-    s.advice = (s.advice || []).map(a => ({ ...a, key: a.kind, deviceId: alias('device', a.deviceId), portRef: alias('port', a.portRef), better: alias('port', a.better) }));
+    s.advice = (s.advice || []).map(({ device, ...a }) => ({ ...a, key: a.kind, deviceId: alias('device', a.deviceId), portRef: alias('port', a.portRef), better: alias('port', a.better),
+      ...(device ? { device: eventName(device, genericName) } : {}) }));
     return s;
   }
 

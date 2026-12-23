@@ -18,7 +18,7 @@ fn err(e: &str) -> String {
 fn republish(app: &AppHandle, s: &SharedState) {
     let snap = s.engine.lock().unwrap().snapshot.clone();
     if let Some(snap) = snap {
-        worker::emit(app, &snap, &[], None);
+        worker::emit(app, &snap, &worker::News::default());
     }
 }
 
