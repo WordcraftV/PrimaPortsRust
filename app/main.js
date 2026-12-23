@@ -5,6 +5,7 @@ const fs = require('fs');
 const path = require('path');
 const { fileURLToPath } = require('url');
 const { Core } = require('./core');
+const limiter = require('./limiter');
 const I18N = require('../ui/i18n.js');
 
 const ROOT = path.join(__dirname, '..');
@@ -99,6 +100,9 @@ function fitToContent(cssHeight) {
 }
 
 // ------------------------------------------------------------------ fenêtre
+// Interface arrêtée par une erreur (mémoire, pilote graphique…) : rechargée toute seule, trois fois en cinq minutes au plus.
+// Si l'erreur revient sans cesse, elle attend que l'utilisateur rouvre la fenêtre, au lieu d'occuper le PC pour rien.
+const mayReload = limiter(3, 5 * 60e3);
 function createWindow() {
   layout = loadLayout();
   // Couleurs de la dernière session : pas d'éclair blanc au démarrage en thème sombre
@@ -146,7 +150,9 @@ function createWindow() {
   for (const ev of ['restore', 'maximize', 'focus']) win.on(ev, () => core.setWindowOpen(true));
   win.webContents.on('render-process-gone', (_e, d) => {
     core.log.write(`interface arrêtée : ${d.reason} (${d.exitCode})`);
-    if (!quitting && d.reason !== 'clean-exit') win.reload();
+    if (quitting || d.reason === 'clean-exit') return;
+    if (mayReload()) win.reload();
+    else core.log.write('interface arrêtée trop souvent : plus de rechargement automatique');
   });
   win.on('blur', () => { lastBlur = Date.now(); });
 }
@@ -166,6 +172,7 @@ app.on('web-contents-created', (_e, contents) => {
 
 function showWindow() {
   if (!win) return;
+  if (win.webContents.isCrashed()) win.reload();
   if (win.isMinimized()) win.restore();
   win.show();
   win.focus();

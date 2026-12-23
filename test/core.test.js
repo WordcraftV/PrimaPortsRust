@@ -8,7 +8,8 @@ const path = require('path');
 const { EventEmitter } = require('events');
 const { PassThrough, Writable } = require('stream');
 const { Core, POWERSHELL } = require('../app/core');
-const { Log } = require('../app/log');
+const { Log, scrub } = require('../app/log');
+const limiter = require('../app/limiter');
 
 const COLLECTOR = path.join(__dirname, '..', 'collector');
 const tmp = () => fs.mkdtempSync(path.join(os.tmpdir(), 'primaports-test-'));
@@ -413,11 +414,42 @@ test('détails du Wi‑Fi : lus fenêtre ouverte, demandés à Windows seulement
   core.stop();
 });
 
+test("journal de diagnostic : nom de l'utilisateur et du PC masqués sous toutes leurs formes", () => {
+  const names = ['Jean%20Dupont', 'Jean Dupont', 'PC-DE-JEAN'];
+  for (const [line, expected] of [
+    ['open C:\\Users\\Jean Dupont\\AppData\\x', 'open C:\\Users\\~\\AppData\\x'],
+    ['at C:\\Users\\JEANDU~1\\AppData\\Local\\Temp\\2x\\app.asar\\app\\main.js:3:1', 'at C:\\Users\\~\\AppData\\Local\\Temp\\2x\\app.asar\\app\\main.js:3:1'],
+    ['D:\\Profils\\JEANDU~1.DOM\\x', 'D:\\Profils\\~\\x'],
+    ['D:\\Profils\\jean dupont\\x', 'D:\\Profils\\~\\x'],
+    ["loading 'file:///C:/Users/Jean%20Dupont/AppData/index.html'", "loading 'file:///C:/Users/~/AppData/index.html'"],
+    ['file:///D:/Profils/Jean%20Dupont/x', 'file:///D:/Profils/~/x'],
+    ['"C:\\\\Users\\\\Jean Dupont\\\\x"', '"C:\\\\Users\\\\~\\\\x"'],
+    ['C:\\Users\\Élodie: accès refusé', 'C:\\Users\\~: accès refusé'],
+    ['serveur \\\\pc-de-jean\\partage', 'serveur \\\\~\\partage'],
+    ['collecte : 4 appareils, 0 prises, 22 ms', 'collecte : 4 appareils, 0 prises, 22 ms'],
+    ['src/core.js:12 à ~3 s, jeannette', 'src/core.js:12 à ~3 s, jeannette'],
+  ]) assert.equal(scrub(line, names), expected);
+});
+
+test('interface qui s’arrête en boucle : rechargée trois fois au plus par période', () => {
+  let now = 0;
+  const may = limiter(3, 1000, () => now);
+  assert.deepEqual([may(), may(), may(), may()], [true, true, true, false]);
+  now = 999;
+  assert.equal(may(), false);
+  now = 1000;
+  assert.deepEqual([may(), may(), may(), may()], [true, true, true, false], 'période suivante');
+});
+
 test('journal de diagnostic : plantages, collectes, taille bornée, rien de personnel', async () => {
   const dir = tmp(), log = new Log(dir);
   assert.equal(log.clean, true, 'première session');
   log.write(`échec dans ${path.join(os.homedir(), 'x')}\nsuite`);
-  assert.match(log.read(), /^\S+Z échec dans ~.x suite\n$/);
+  assert.match(log.read(), /^\S+Z échec dans .*~.x suite\n$/);
+  assert.ok(!log.read().includes(os.homedir()));
+  // Ligne écrite par une version qui masquait moins bien : nettoyée à la lecture
+  fs.appendFileSync(path.join(dir, 'diagnostic.log'), '2026 C:\\Users\\JEANDU~1\\x\n');
+  assert.ok(log.read().includes('C:\\Users\\~\\x') && !log.read().includes('JEANDU'));
   assert.equal(new Log(dir).clean, false, "pas d'arrêt normal");
   log.stop();
   assert.equal(new Log(dir).clean, true);

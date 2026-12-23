@@ -8,13 +8,17 @@ on:
 permissions:
   contents: read
 
+# Modules externes figés sur un commit précis : une étiquette comme « v4 » peut être déplacée par quelqu'un d'autre.
+
 jobs:
   test:
     name: Tests (Windows)
     runs-on: windows-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: 22
           cache: npm
@@ -40,8 +44,10 @@ jobs:
     name: Failles connues
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: 22
       - run: npm audit --package-lock-only --omit=dev
@@ -58,8 +64,10 @@ jobs:
     needs: test
     runs-on: windows-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: 22
           cache: npm
@@ -78,21 +86,31 @@ jobs:
             if (-not ($list -match [regex]::Escape("collector\$f"))) { throw "$f absent de app.asar" }
           }
           'Paquet conforme'
-      # Lancée comme par un utilisateur : dossier de données, journal, notifications
-      - name: Version portable, premier lancement
-        shell: powershell
-        run: |
-          $ErrorActionPreference = 'Stop'
-          Start-Process (Get-ChildItem dist/*portable.exe | Select-Object -First 1).FullName -ArgumentList '--hidden'
-          $log = "$env:APPDATA\PrimaPorts\diagnostic.log"
-          for ($i = 0; $i -lt 60 -and -not ((Test-Path $log) -and (Select-String -Path $log -Pattern 'collecte :' -Quiet)); $i++) { Start-Sleep 1 }
-          Get-Process PrimaPorts* -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
-          Get-Content $log -Encoding UTF8
-          if (-not (Select-String -Path $log -Pattern 'collecte :' -Quiet)) { throw 'Aucune collecte au journal' }
-          if (-not (Test-Path 'HKCU:\Software\Classes\AppUserModelId\fr.primatoria.primaports')) { throw 'Notifications non déclarées' }
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: PrimaPorts-windows
           path: |
             dist/*.exe
           if-no-files-found: error
+
+  # Exactement les fichiers que l'on télécharge depuis cette page, relus comme le fait la publication (release.yml)
+  portable:
+    name: Version portable, comme téléchargée
+    needs: build
+    runs-on: windows-latest
+    permissions:
+      contents: read
+      actions: read   # relire les fichiers construits
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - name: Téléchargement
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh run download $env:GITHUB_RUN_ID --name PrimaPorts-windows --dir out --repo $env:GITHUB_REPOSITORY
+      - name: Premier lancement, et faux fichiers système à côté du programme
+        shell: pwsh
+        run: ./tools/check-portable.ps1 -Exe (Get-ChildItem out/*portable.exe).FullName

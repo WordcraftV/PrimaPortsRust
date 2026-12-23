@@ -88,11 +88,12 @@ prise est utilisée, par quoi, à quelle vitesse et avec quelle puissance**.
 PrimaPorts fonctionne **entièrement hors ligne** : aucune connexion Internet, aucune télémétrie, aucun compte.
 
 **Wi‑Fi** : Windows 11 (24H2 et suivants) réserve le nom du réseau et le signal aux applications autorisées à utiliser la localisation. PrimaPorts ne les demande que si vous cliquez sur « Afficher le nom et le signal » dans la fiche du Wi‑Fi, et ne lit jamais votre position.
+
 Le journal et les réglages restent sur votre PC, dans `%APPDATA%\PrimaPorts`.
 
-**Un problème à signaler ?** Le menu **…** → **Fichier de diagnostic** enregistre le journal technique de PrimaPorts (plantages, erreurs, durées) et l'état du PC. Il est toujours anonyme et rien n'est envoyé : c'est vous qui le joignez.
+**Un problème à signaler ?** Le menu **…** → **Fichier de diagnostic** enregistre le journal technique de PrimaPorts (plantages, erreurs, durées) et l'état du PC. Il est toujours anonyme (votre nom d'utilisateur et celui du PC y sont masqués) et rien n'est envoyé : c'est vous qui le joignez.
 
-Avant de partager un export sur un forum, cochez **Exports anonymes** dans le menu **…** : le nom du PC, les numéros de série, les adresses MAC et Bluetooth, les noms des appareils Bluetooth (souvent « iPhone de Prénom »), ceux des téléphones, des volumes, du réseau Wi‑Fi et des connexions, et les noms que vous avez donnés à vos appareils sont retirés.
+Avant de partager un export sur un forum, cochez **Exports anonymes** dans le menu **…** : le nom du PC, les numéros de série, les adresses MAC et Bluetooth, les noms des appareils Bluetooth (souvent « iPhone de Prénom »), ceux des téléphones, des écrans sans fil, des sorties audio, des volumes, du réseau Wi‑Fi et des connexions, et les noms que vous avez donnés à vos appareils sont retirés.
 
 ## Comment ça marche
 
@@ -152,4 +153,5 @@ npm test
 | `ui/privacy.js` | Exports anonymes. |
 | `ui/style.js` | Personnalisation : styles prêts à l'emploi, couleurs, ambiances, packs d'icônes et de logos. |
 | `test/` | Tests (`npm test`, et `npm run test:ui` pour l'interface dans Edge). |
+| `tools/` | Contrôle de la version portable (CI). |
 | `build/` | Icônes et script qui les génère (`python build/make-icons.py`). |

@@ -86,11 +86,12 @@ window: one glance tells you **which port is in use, by what, at what speed and 
 PrimaPorts runs **entirely offline**: no internet connection, no telemetry, no account.
 
 **Wi‑Fi**: Windows 11 (24H2 and later) only shares the network name and signal with apps allowed to use location. PrimaPorts only asks for them when you click "Show name and signal" in the Wi‑Fi details, and never reads your position.
+
 The activity log and settings stay on your PC, in `%APPDATA%\PrimaPorts`.
 
-**Reporting a problem?** The **…** menu → **Diagnostic file** saves PrimaPorts' technical log (crashes, errors, durations) and the state of the PC. It is always anonymous and nothing is sent: you attach it yourself.
+**Reporting a problem?** The **…** menu → **Diagnostic file** saves PrimaPorts' technical log (crashes, errors, durations) and the state of the PC. It is always anonymous (your user name and the PC name are hidden) and nothing is sent: you attach it yourself.
 
-Before sharing an export on a forum, tick **Anonymous exports** in the **…** menu: the PC name, serial numbers, MAC and Bluetooth addresses, Bluetooth device names (often "Firstname's iPhone"), phone, volume, Wi‑Fi network and connection names, and the names you gave your devices are removed.
+Before sharing an export on a forum, tick **Anonymous exports** in the **…** menu: the PC name, serial numbers, MAC and Bluetooth addresses, Bluetooth device names (often "Firstname's iPhone"), phone, wireless display, audio output, volume, Wi‑Fi network and connection names, and the names you gave your devices are removed.
 
 ## How it works
 
@@ -150,4 +151,5 @@ On every push to GitHub, continuous integration (`.github/workflows/ci.yml`) run
 | `ui/privacy.js` | Anonymous exports. |
 | `ui/style.js` | Customization: ready-made styles, colors, ambiances, icon and logo packs. |
 | `test/` | Tests (`npm test`, and `npm run test:ui` for the interface in Edge). |
+| `tools/` | Portable version check (CI). |
 | `build/` | Icons and the script that generates them (`python build/make-icons.py`). |

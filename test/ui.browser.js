@@ -19,7 +19,15 @@ test.before(async () => {
 test.after(() => browser?.close());
 
 // Faux moteur, exécuté dans la page avant l'interface
-function fakeEngine(tauri) {
+function fakeEngine([tauri, hostile]) {
+  // Textes hostiles : chaque texte venu d'un appareil, du journal ou des réglages devient une balise s'il n'est pas protégé.
+  // « texts » : ce qui s'affiche ; « all » : aussi les catégories, connexions et types que l'interface compare
+  const BAD = `"'><img class="xss" src="x" onerror="window.__xss=1">`;
+  const keep = new Set(['time', 'generatedAt', 'lang', 'langPref', ...(hostile === 'all' ? [] : ['type', 'category', 'connection', 'portType', 'kind', 'cause', 'wifiAccess'])]);
+  const bad = v => typeof v === 'string' ? v + BAD
+    : Array.isArray(v) ? v.map((x, i) => i === 0 && v.length === 2 && typeof x === 'string' ? x : bad(x))   // [« clé », valeur]
+    : v && typeof v === 'object' ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, keep.has(k) ? x : bad(x)])) : v;
+  const out = v => hostile ? bad(v) : v;
   const day = n => new Date(Date.now() - n * 864e5).toISOString();
   const T = window.__test = { calls: [], saved: [], net: 0, asked: false, screen: true, drawW: 20, onAC: false, emit: {} };
   const snapshot = () => ({
@@ -43,7 +51,7 @@ function fakeEngine(tauri) {
   const engine = async (cmd, a) => {
     T.calls.push(cmd);
     switch (cmd) {
-      case 'get_state': return { snapshot: snapshot(), history, prefs, openAtLogin: false, langPref: 'fr', lang: 'fr', version: '9.9.9' };
+      case 'get_state': return out({ snapshot: snapshot(), history, prefs, openAtLogin: false, langPref: 'fr', lang: 'fr', version: '9.9.9' });
       case 'refresh': T.push(); return snapshot();
       case 'net_stats': T.net += 125000; return [{ id: 'NET:{W}', rx: T.net, tx: 0, linkMbps: 800 }];
       case 'power_now': return { onAC: T.onAC, hasBattery: true, drawW: T.drawW };
@@ -57,7 +65,7 @@ function fakeEngine(tauri) {
       default: return null;
     }
   };
-  T.push = (events = []) => T.emit.snapshot({ snapshot: snapshot(), events });
+  T.push = (events = []) => T.emit.snapshot(out({ snapshot: snapshot(), events }));
   if (tauri) {
     window.__TAURI__ = { core: { invoke: engine }, event: { listen: async (n, f) => { T.emit[n] = x => f({ payload: x }); } } };
     return;
@@ -67,13 +75,14 @@ function fakeEngine(tauri) {
   window.primaports = new Proxy(named, { get: (o, k) => k in o ? o[k] : k === 'onMinimized' || k === 'windowAction' || k === 'setZoom' ? undefined : (...a) => engine(snake(k), a) });
 }
 
-async function open(t) {
+async function open(t, hostile = '') {
   const context = await browser.newContext({ viewport: { width: 1100, height: 1200 }, locale: 'fr-FR' });
   const page = await context.newPage(), errors = [];
   t.after(() => context.close());
   page.on('pageerror', e => errors.push(e.message));
-  await page.addInitScript(fakeEngine, TAURI);
+  // L'horloge d'abord : le faux moteur date ses événements avec elle, pas avec la vraie date du jour
   await page.clock.install({ time: new Date('2026-12-22T15:00:00') });
+  await page.addInitScript(fakeEngine, [TAURI, hostile]);
   await page.goto(pathToFileURL(path.join(UI, 'index.html')).href);
   await page.locator('.dev').first().waitFor();
   page.done = () => assert.deepEqual(errors, [], 'aucune erreur dans la page');
@@ -203,4 +212,33 @@ test('fenêtre étroite : aucun bouton de la barre n’en recouvre un autre', as
     assert.ok(right <= width - 110, `à ${width} px : ${right}`);
   }
   page.done();
+});
+
+test('textes hostiles (nom d’appareil, volume, Wi‑Fi, journal…) : affichés tels quels, jamais interprétés', async t => {
+  for (const hostile of ['texts', 'all']) {
+    const page = await open(t, hostile);
+    const click = sel => page.evaluate(s => { for (const e of document.querySelectorAll(s)) e.click(); }, sel);
+    const check = async where => assert.equal(await page.evaluate(() => document.querySelectorAll('.xss, [onerror]').length + (window.__xss || 0)), 0, `${hostile} : ${where}`);
+    await check('liste');
+    assert.ok((await page.locator('#devices').innerText()).includes('class="xss"'), 'le texte hostile est bien affiché');
+    await click('.dev-main');
+    await page.clock.runFor(3000);
+    await check('fiches');
+    await page.evaluate(() => window.__test.push([{ time: new Date().toISOString(), type: 'added', id: 'TEL', name: 'Galaxy', category: 'phone', connection: 'usb', port: { type: 'usb-c' } }]));
+    await check('bulle de branchement');
+    await page.evaluate(() => document.querySelector('[data-rename]').click());
+    await check('renommage');
+    await click('[data-view="map"]');
+    await click('#mapEditBtn');
+    await check('schéma');
+    await page.evaluate(() => document.querySelector('[data-measure]')?.click());
+    await page.clock.runFor(2000);
+    await check('mesure');
+    await page.keyboard.press('Escape');
+    await click('[data-settings]');
+    await check('paramètres');
+    await click('[data-log="removed"]');
+    await check('journal');
+    page.done();
+  }
 });

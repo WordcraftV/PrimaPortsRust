@@ -1,5 +1,12 @@
 # Journal des changements
 
+## 1.7.1 — Sécurité et vie privée
+
+- **Fichier de diagnostic** : votre nom d'utilisateur Windows et celui du PC y sont masqués sous toutes leurs formes (nom court « PRENOM~1 », adresse de page, majuscules…). La version précédente pouvait en laisser passer, par exemple dans le chemin d'un fichier.
+- **Exports anonymes** : les noms des écrans sans fil, des sorties audio (que l'on peut renommer dans Windows) et des appareils appairés à une clé Bluetooth sont retirés à leur tour.
+- **Interface arrêtée par une erreur** : elle est rechargée trois fois en cinq minutes au plus. Si l'erreur revient sans cesse, elle attend que vous rouvriez la fenêtre, au lieu d'occuper le PC pour rien.
+- **Fabrication** : modules externes figés sur une version exacte, construction séparée de la publication, contrôle de la version portable telle qu'elle est téléchargée. Un nouveau test affiche des noms d'appareils piégés dans toute l'interface et vérifie qu'ils ne sont jamais interprétés.
+
 ## 1.7.0 — Écrans, diagnostic et sobriété
 
 - **Écrans** : la fiche affiche la définition, la fréquence et l'entrée utilisée par l'écran (quand il répond). Un conseil signale un écran réglé en dessous de sa définition d'origine ou de sa fréquence maximale, avec l'endroit où le changer.
