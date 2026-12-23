@@ -89,17 +89,19 @@ PrimaPorts renders its interface with WebView2, already present on up-to-date Wi
 PrimaPorts sends nothing: no internet connection of its own, no telemetry, no account. Its window is displayed by WebView2, the Windows component based on Microsoft Edge, which may contact Microsoft by itself (for updates, for example).
 
 **Wi‑Fi**: Windows 11 (24H2 and later) only shares the network name and signal with apps allowed to use location. PrimaPorts only asks for them when you click "Show name and signal" in the Wi‑Fi details, and never reads your position.
-The activity log and settings stay on your PC, in `%APPDATA%\PrimaPorts 2`. On first launch they are copied from `%APPDATA%\PrimaPorts`, the 1.x folder.
 
-**Reporting a problem?** The **…** menu → **Diagnostic file** saves PrimaPorts' technical log (crashes, errors, durations) and the state of the PC. It is always anonymous and nothing is sent: you attach it yourself.
+The activity log and settings stay on your PC, in `%APPDATA%\PrimaPorts 2`. On first launch they are copied from `%APPDATA%\PrimaPorts`, the 1.x folder; **Clear** in the activity card also erases there what was copied.
 
-Before sharing an export on a forum, tick **Anonymous exports** in the **…** menu: the PC name, serial numbers, MAC and Bluetooth addresses, Bluetooth device names (often "Firstname's iPhone"), phone, volume, Wi‑Fi network and connection names, and the names you gave your devices are removed.
+**Reporting a problem?** The **…** menu → **Diagnostic file** saves PrimaPorts' technical log (crashes, errors, durations) and the state of the PC. It is always anonymous (your user name and the PC name are hidden) and nothing is sent: you attach it yourself.
+
+Before sharing an export on a forum, tick **Anonymous exports** in the **…** menu: the PC name, serial numbers, MAC and Bluetooth addresses, Bluetooth device names (often "Firstname's iPhone"), phone, wireless display, audio output, volume, Wi‑Fi network and connection names, and the names you gave your devices are removed.
 
 ## How it works
 
 - **All Rust, no PowerShell, no WMI.** The device list is read from Windows (SetupAPI) in a single pass; USB ports, their type, the negotiated speed and the declared power are read from the USB controllers, the way Microsoft's USBView tool does; displays through the Windows display API and their EDID; battery, network and drives through their drivers.
 - **Nothing runs for nothing.** Windows notifies PrimaPorts of every connection, AC / battery switch, network cable or audio jack; a scan only runs then (plus a safety check every 30 s with the window open, every 5 min otherwise).
 - **Window closed, memory released.** The window (WebView2 web engine) is destroyed 30 s after being hidden and recreated when reopened: only a tiny program stays in the notification area.
+- **Windows libraries only.** A fake system library dropped next to the portable version, in Downloads for instance, is never loaded.
 - The app is built with [Tauri 2](https://tauri.app); the interface (HTML, CSS, JavaScript) is embedded in the program.
 
 ## Good to know
@@ -157,5 +159,5 @@ On every push to GitHub, continuous integration (`.github/workflows/ci.yml`) run
 | `ui/privacy.js` | Anonymous exports. |
 | `ui/style.js` | Customization: ready-made styles, colors, ambiances, icon and logo packs. |
 | `test/` | Interface tests (`npm test`, `npm run test:ui`). |
-| `tools/` | Comparison with the former PowerShell collector (`legacy-collector/`), consumption measurements. |
+| `tools/` | Comparison with the former PowerShell collector (`legacy-collector/`), consumption measurements, portable version check (CI). |
 | `build/` | Script that generates the icons (`python build/make-icons.py`). |

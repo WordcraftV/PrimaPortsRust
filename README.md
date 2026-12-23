@@ -91,17 +91,19 @@ PrimaPorts affiche son interface avec WebView2, déjà présent sur Windows 10 e
 PrimaPorts n'envoie rien : aucune connexion Internet de sa part, aucune télémétrie, aucun compte. Sa fenêtre est affichée par WebView2, le composant de Windows fondé sur Microsoft Edge, qui peut de son côté contacter Microsoft (mises à jour, par exemple).
 
 **Wi‑Fi** : Windows 11 (24H2 et suivants) réserve le nom du réseau et le signal aux applications autorisées à utiliser la localisation. PrimaPorts ne les demande que si vous cliquez sur « Afficher le nom et le signal » dans la fiche du Wi‑Fi, et ne lit jamais votre position.
-Le journal et les réglages restent sur votre PC, dans `%APPDATA%\PrimaPorts 2`. Au premier lancement, ils sont repris de `%APPDATA%\PrimaPorts`, le dossier de la version 1.x.
 
-**Un problème à signaler ?** Le menu **…** → **Fichier de diagnostic** enregistre le journal technique de PrimaPorts (plantages, erreurs, durées) et l'état du PC. Il est toujours anonyme et rien n'est envoyé : c'est vous qui le joignez.
+Le journal et les réglages restent sur votre PC, dans `%APPDATA%\PrimaPorts 2`. Au premier lancement, ils sont repris de `%APPDATA%\PrimaPorts`, le dossier de la version 1.x ; **Effacer** l'activité y efface aussi ce qui a été repris.
 
-Avant de partager un export sur un forum, cochez **Exports anonymes** dans le menu **…** : le nom du PC, les numéros de série, les adresses MAC et Bluetooth, les noms des appareils Bluetooth (souvent « iPhone de Prénom »), ceux des téléphones, des volumes, du réseau Wi‑Fi et des connexions, et les noms que vous avez donnés à vos appareils sont retirés.
+**Un problème à signaler ?** Le menu **…** → **Fichier de diagnostic** enregistre le journal technique de PrimaPorts (plantages, erreurs, durées) et l'état du PC. Il est toujours anonyme (votre nom d'utilisateur et celui du PC y sont masqués) et rien n'est envoyé : c'est vous qui le joignez.
+
+Avant de partager un export sur un forum, cochez **Exports anonymes** dans le menu **…** : le nom du PC, les numéros de série, les adresses MAC et Bluetooth, les noms des appareils Bluetooth (souvent « iPhone de Prénom »), ceux des téléphones, des écrans sans fil, des sorties audio, des volumes, du réseau Wi‑Fi et des connexions, et les noms que vous avez donnés à vos appareils sont retirés.
 
 ## Comment ça marche
 
 - **Tout en Rust, sans PowerShell ni WMI.** La liste des périphériques est lue auprès de Windows (SetupAPI) en un seul passage ; les prises USB, leur type, la vitesse négociée et la puissance déclarée sont lues auprès des contrôleurs USB, comme le fait l'outil USBView de Microsoft ; les écrans par l'API d'affichage de Windows et leur EDID ; la batterie, le réseau et les disques par leurs pilotes.
 - **Rien ne tourne pour rien.** Windows prévient PrimaPorts à chaque branchement, passage secteur / batterie, câble réseau ou prise jack ; l'analyse n'est relancée qu'à ce moment-là (plus un contrôle de sécurité toutes les 30 s fenêtre ouverte, toutes les 5 min sinon).
 - **Fenêtre fermée, mémoire rendue.** La fenêtre (moteur web WebView2) est détruite 30 s après avoir été cachée et recréée à la réouverture : il ne reste qu'un petit programme près de l'horloge.
+- **Bibliothèques de Windows seulement.** Une fausse bibliothèque système déposée à côté de la version portable, dans Téléchargements par exemple, n'est jamais chargée.
 - L'application est construite avec [Tauri 2](https://tauri.app) ; l'interface (HTML, CSS, JavaScript) est intégrée au programme.
 
 ## Bon à savoir
@@ -159,5 +161,5 @@ Outils :
 | `ui/privacy.js` | Exports anonymes. |
 | `ui/style.js` | Personnalisation : styles prêts à l'emploi, couleurs, ambiances, packs d'icônes et de logos. |
 | `test/` | Tests de l'interface (`npm test`, `npm run test:ui`). |
-| `tools/` | Comparaison avec l'ancien collecteur PowerShell (`legacy-collector/`), mesures de consommation. |
+| `tools/` | Comparaison avec l'ancien collecteur PowerShell (`legacy-collector/`), mesures de consommation, contrôle de la version portable (CI). |
 | `build/` | Script qui génère les icônes (`python build/make-icons.py`). |

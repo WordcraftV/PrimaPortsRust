@@ -239,7 +239,7 @@ fn create(app: &AppHandle) {
         // Glisser-déposer HTML (schéma du PC) au lieu du dépôt de fichiers de Tauri
         .disable_drag_drop_handler()
         // L'interface ne quitte jamais ses propres pages (un lien ou un fichier glissé n'est pas ouvert)
-        .on_navigation(|url| matches!(url.scheme(), "tauri" | "http" | "https") && url.host_str().is_some_and(|h| h == "tauri.localhost" || h == "localhost"));
+        .on_navigation(|url| url.host_str() == Some("tauri.localhost") || (url.scheme() == "tauri" && url.host_str() == Some("localhost")));
     if let Some(c) = color(&bg) {
         b = b.background_color(c);
     }

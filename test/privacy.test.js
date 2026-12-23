@@ -1,7 +1,7 @@
 'use strict';
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { anonymize } = require('../ui/privacy');
+const { anonymize, eventName } = require('../ui/privacy');
 
 const snap = {
   generatedAt: '2026-12-03T10:00:00.000Z',
@@ -98,6 +98,29 @@ test('téléphone branché en USB : son nom ne reste nulle part', () => {
   assert.deepEqual(a.devices[0].info, [['driver', 'WUDFWpdMtp']]);
   assert.equal(a.devices[1].name, 'Souris', 'les autres appareils gardent leur nom');
   assert.equal(a.ports[1].link.name, 'Souris');
+});
+
+test('écran sans fil, sortie audio, clé Bluetooth, téléphone en partage de connexion : aucun nom personnel', () => {
+  const s = {
+    ports: [{ id: 'P', type: 'usb-c', deviceId: 'NET:1', link: { vid: '04E8', name: 'Galaxy de Jean' } }, { id: 'H', type: 'usb-a', deviceId: 'T', link: { hub: true, name: 'USB3.0 Hub' } }],
+    devices: [
+      { id: 'D', category: 'display', connection: 'wireless-display', name: 'TV de Jean', info: [['model', 'SAM1']] },
+      { id: 'J', category: 'audio', connection: 'jack', name: 'Casque de Jean (Realtek)', info: [['role', 'out']] },
+      { id: 'B', category: 'network', connection: 'usb', name: 'Generic Bluetooth Radio', info: [['functions', 'Microsoft Bluetooth Enumerator, iPhone de Jean'], ['driver', 'BTHUSB']] },
+      { id: 'C', category: 'audio', connection: 'usb', name: 'Jabra Link 370', info: [['audio', 'Casque de Jean (Jabra Link 370)']] },
+      { id: 'NET:1', category: 'network', connection: 'usb-tether', nameKey: 'usbTether', name: 'Remote NDIS', portRef: 'P', info: [] },
+      { id: 'T', category: 'phone', connection: 'usb', name: 'Pixel de Jean', portRef: 'H', info: [] },
+    ],
+  };
+  const a = anonymize(s, d => 'nom ' + d.category);
+  assert.ok(!JSON.stringify(a).includes('Jean'), JSON.stringify(a));
+  assert.deepEqual(a.devices.map(d => d.name), ['nom display', 'nom audio', 'Generic Bluetooth Radio', 'Jabra Link 370', 'Remote NDIS', 'nom phone']);
+  assert.deepEqual(a.devices[2].info, [['driver', 'BTHUSB']]);
+  assert.equal(a.ports[1].link.name, 'USB3.0 Hub', 'le nom du hub reste utile');
+  for (const [category, connection] of [['display', 'wireless-display'], ['audio', 'jack'], ['phone', 'usb'], ['mouse', 'bluetooth-le']]) {
+    assert.equal(eventName({ category, connection, name: 'à Jean', alias: 'Jean' }, () => 'générique').name, 'générique', connection);
+  }
+  assert.deepEqual(eventName({ category: 'storage', connection: 'usb', name: 'SanDisk', alias: 'Clé de Jean' }), { category: 'storage', connection: 'usb', name: 'SanDisk' });
 });
 
 test('nom du réseau Wi‑Fi retiré des exports anonymes', () => {

@@ -94,6 +94,7 @@ pub fn set_charger(app: AppHandle, s: State<'_, SharedState>, w: Option<f64>) ->
 #[tauri::command]
 pub fn clear_history(s: State<'_, SharedState>) -> Vec<Value> {
     s.engine.lock().unwrap().clear_history();
+    os::forget_adopted_history();
     vec![]
 }
 

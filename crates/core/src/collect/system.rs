@@ -484,6 +484,10 @@ impl Wlan {
             if WlanQueryInterface(self.0, guid, wlan_intf_opcode_current_connection, std::ptr::null(), &mut size, &mut data, &mut kind) != ERROR_SUCCESS || data.is_null() {
                 return None;
             }
+            if (size as usize) < std::mem::size_of::<WLAN_CONNECTION_ATTRIBUTES>() {
+                WlanFreeMemory(data);
+                return None; // réponse tronquée d'un pilote
+            }
             let c = &*(data as *const WLAN_CONNECTION_ATTRIBUTES);
             let a = &c.wlanAssociationAttributes;
             let ssid = String::from_utf8_lossy(&a.dot11Ssid.ucSSID[..(a.dot11Ssid.uSSIDLength as usize).min(32)]).into_owned();

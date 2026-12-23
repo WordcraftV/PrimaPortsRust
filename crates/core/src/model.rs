@@ -222,6 +222,28 @@ pub fn iso_from_ms(ms: i64) -> String {
     format!("{:04}-{:02}-{:02}T{:02}:{:02}:{:02}.{:03}Z", y, m, d, rem / 3600, rem % 3600 / 60, rem % 60, milli)
 }
 
+/// Instant (ms depuis 1970) d'une date ISO 8601, en « Z » ou avec un décalage (« …T10:00:00.0000000+01:00 », version 1.x)
+pub fn ms_from_iso(s: &str) -> Option<i64> {
+    let b = s.as_bytes();
+    let n = |from: usize, len: usize| b.get(from..from + len).filter(|t| t.iter().all(u8::is_ascii_digit)).map(|t| t.iter().fold(0i64, |v, c| v * 10 + (c - b'0') as i64));
+    if [(4, b'-'), (7, b'-'), (10, b'T'), (13, b':'), (16, b':')].iter().any(|&(i, c)| b.get(i) != Some(&c)) {
+        return None;
+    }
+    let (y, m, d) = (n(0, 4)?, n(5, 2)?, n(8, 2)?);
+    let zone = 19 + b.get(19..)?.iter().position(|c| matches!(c, b'Z' | b'+' | b'-'))?;
+    let offset = match b[zone] {
+        b'Z' => 0,
+        sign => (n(zone + 1, 2)? * 60 + n(zone + 4, 2)?) * if sign == b'-' { -1 } else { 1 },
+    };
+    // Algorithme « days from civil » (Howard Hinnant)
+    let y = if m <= 2 { y - 1 } else { y };
+    let era = y.div_euclid(400);
+    let yoe = y - era * 400;
+    let doy = (153 * ((m + 9) % 12) + 2) / 5 + d - 1;
+    let days = era * 146_097 + yoe * 365 + yoe / 4 - yoe / 100 + doy - 719_468;
+    Some((days * 86_400 + n(11, 2)? * 3600 + n(14, 2)? * 60 + n(17, 2)? - offset * 60) * 1000)
+}
+
 pub fn now_ms() -> i64 {
     std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
@@ -242,6 +264,14 @@ mod tests {
         assert_eq!(iso_from_ms(0), "1970-01-01T00:00:00.000Z");
         assert_eq!(iso_from_ms(1_796_299_200_123), "2026-12-03T12:00:00.123Z");
         assert_eq!(iso_from_ms(951_782_400_000), "2000-02-29T00:00:00.000Z");
+        for ms in [0, 951_782_400_000, 1_796_299_200_000, 4_102_444_799_000, 1_835_481_599_000] {
+            assert_eq!(ms_from_iso(&iso_from_ms(ms)), Some(ms));
+        }
+        assert_eq!(ms_from_iso("2026-12-03T13:00:00.1234567+01:00"), Some(1_796_299_200_000), "format de la version 1.x");
+        assert_eq!(ms_from_iso("2026-12-03T06:30:00-05:30"), Some(1_796_299_200_000));
+        for bad in ["", "hier", "2026-12-03", "2026-12-03T12:00:00", "2026-12-03T12:00:0é", "AAAA-12-03T12:00:00Z"] {
+            assert_eq!(ms_from_iso(bad), None, "{bad}");
+        }
     }
 
     #[test]

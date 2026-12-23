@@ -75,7 +75,7 @@ pub fn nodes() -> Vec<Node> {
             n.in_local_machine = v != 0;
             n.local_known = true;
         }
-        if id.len() >= 3 && id[..3].eq_ignore_ascii_case("BTH") {
+        if starts_with_ci(&id, "BTH") {
             n.bt_connected = set.prop_num(&d, &BT_CONNECTED, &mut buf).unwrap_or(0) != 0;
             n.bt_cod = set.prop_num(&d, &BT_COD, &mut buf).unwrap_or(0);
             n.bt_battery = set.prop_num(&d, &BT_BATTERY, &mut buf).unwrap_or(-1);
@@ -103,6 +103,9 @@ fn vendor_name(vid: &str) -> Option<&'static str> {
 
 fn lower(s: &str) -> String {
     s.to_lowercase()
+}
+fn starts_with_ci(s: &str, prefix: &str) -> bool {
+    s.get(..prefix.len()).is_some_and(|p| p.eq_ignore_ascii_case(prefix))
 }
 fn contains_any(s: &str, words: &[&str]) -> bool {
     let l = lower(s);
@@ -341,10 +344,7 @@ impl Collector {
         for r in &all {
             let up = r.id.to_uppercase();
             let Some(rest) = up.strip_prefix("USB\\VID_") else { continue };
-            if rest.len() < 14 || &rest[4..9] != "&PID_" || rest.as_bytes().get(13) != Some(&b'\\') {
-                continue;
-            }
-            let (vid, pidv) = (r.id[8..12].to_uppercase(), r.id[17..21].to_uppercase());
+            let (Some(vid), Some("&PID_"), Some(pidv), Some("\\")) = (rest.get(..4), rest.get(4..9), rest.get(9..13), rest.get(13..14)) else { continue };
             if up.contains("&MI_") || up.contains("ROOT_HUB") {
                 continue;
             }
@@ -395,7 +395,7 @@ impl Collector {
                 name = better.and_then(|b| b.name.clone()).or_else(|| r.bus_desc.clone()).or_else(|| r.name.clone());
             }
             let name = name.unwrap_or_default();
-            let vendor = vendor_name(&vid).map(String::from).or_else(|| useful_maker(&r.manufacturer));
+            let vendor = vendor_name(vid).map(String::from).or_else(|| useful_maker(&r.manufacturer));
             // Fonctions de l'appareil (les sorties audio ont leur propre ligne « Audio »)
             let mut functions: Vec<String> = Vec::new();
             for k in &kids {
@@ -428,8 +428,9 @@ impl Collector {
         let vols = system::volumes(&disks.iter().map(|(d, _)| d.number).collect::<Vec<_>>());
         for (disk, att) in disks {
             let raw = node(&disk.instance).and_then(|n| n.name.clone()).unwrap_or_default();
-            let model = ["USB Device", "SCSI Disk Device"].iter().fold(raw.clone(), |m, suffix| {
-                if m.to_lowercase().ends_with(&suffix.to_lowercase()) { m[..m.len() - suffix.len()].trim_end().to_string() } else { m }
+            let model = ["USB Device", "SCSI Disk Device"].iter().fold(raw.as_str(), |m, suffix| {
+                let cut = m.len().saturating_sub(suffix.len());
+                if m.get(cut..).is_some_and(|end| end.eq_ignore_ascii_case(suffix)) { m[..cut].trim_end() } else { m }
             });
             let mut d = Device::new(&disk.instance, "storage", model, "usb");
             d.add_info("capacity", disk.size);
@@ -446,7 +447,7 @@ impl Collector {
             }
             let node_id = att.node.clone();
             set_usb_info(&mut d, &Some(att), &mut ports);
-            if node_id.len() > 4 && node_id[..4].eq_ignore_ascii_case("USB\\") {
+            if node_id.len() > 4 && starts_with_ci(&node_id, "USB\\") {
                 d.eject = Some(node_id); // appareil USB à éjecter (pas le disque lui-même)
             }
             devices.push(d);
@@ -511,10 +512,7 @@ impl Collector {
             } else {
                 continue;
             };
-            if !b.bt_connected || rest.len() < 12 || !rest[..12].chars().all(|c| c.is_ascii_hexdigit()) {
-                continue;
-            }
-            let raw = &rest[..12];
+            let Some(raw) = rest.get(..12).filter(|r| b.bt_connected && r.chars().all(|c| c.is_ascii_hexdigit())) else { continue };
             let (major, minor) = ((b.bt_cod >> 8) & 0x1F, (b.bt_cod >> 6) & 0x3);
             let n = b.name.clone().unwrap_or_default();
             let cat = match major {
@@ -609,7 +607,7 @@ impl Collector {
 
         // ------------------------------------------------------------ réseau : câble, Wi‑Fi, réseau mobile, partage de connexion
         for n in system::network_adapters() {
-            let is_usb = n.pnp.len() >= 3 && n.pnp[..3].eq_ignore_ascii_case("USB");
+            let is_usb = starts_with_ci(&n.pnp, "USB");
             let conn = match n.kind {
                 system::NetKind::Wifi => "wifi",
                 system::NetKind::Cellular => "cellular",

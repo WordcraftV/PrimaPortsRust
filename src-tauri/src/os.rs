@@ -1,4 +1,4 @@
-//! Réglages du système : lancement au démarrage de Windows, langue de l'utilisateur.
+//! Réglages du système : lancement au démarrage de Windows, langue de l'utilisateur, fichiers système et données.
 use std::path::PathBuf;
 
 #[cfg(windows)]
@@ -6,10 +6,18 @@ mod imp {
     use primaports_core::win::{wide, Key};
     use windows_sys::Win32::Foundation::ERROR_SUCCESS;
     use windows_sys::Win32::Globalization::GetUserDefaultLocaleName;
+    use windows_sys::Win32::System::LibraryLoader::{SetDefaultDllDirectories, LOAD_LIBRARY_SEARCH_SYSTEM32, LOAD_LIBRARY_SEARCH_USER_DIRS};
     use windows_sys::Win32::System::Registry::*;
 
     const RUN: &str = r"Software\Microsoft\Windows\CurrentVersion\Run";
     const VALUE: &str = "PrimaPorts";
+
+    /// Les bibliothèques demandées par leur seul nom viennent du dossier de Windows, jamais de celui du programme : la
+    /// version portable est souvent lancée depuis Téléchargements, où un site peut avoir déposé une fausse « uxtheme.dll ».
+    /// Celles dont le programme a besoin pour démarrer sont protégées par l'édition de liens (voir `build.rs`).
+    pub fn system_libraries_only() {
+        unsafe { SetDefaultDllDirectories(LOAD_LIBRARY_SEARCH_SYSTEM32 | LOAD_LIBRARY_SEARCH_USER_DIRS) };
+    }
 
     fn command() -> String {
         let exe = std::env::current_exe().unwrap_or_default();
@@ -83,6 +91,7 @@ mod imp {
     pub fn set_open_at_login(_: bool) -> bool {
         false
     }
+    pub fn system_libraries_only() {}
     pub fn register_notifications(_: &str) {}
     pub fn windows_build() -> String {
         String::new()
@@ -92,13 +101,26 @@ mod imp {
     }
 }
 
-pub use imp::{locale, open_at_login, register_notifications, set_open_at_login, windows_build};
+pub use imp::{locale, open_at_login, register_notifications, set_open_at_login, system_libraries_only, windows_build};
 
-/// Dossier des données : `%APPDATA%\PrimaPorts 2`. Au premier lancement, journal et réglages sont repris de
-/// `%APPDATA%\PrimaPorts`, celui de la version 1.x : les deux versions peuvent tourner sans s'écraser l'une l'autre.
-pub fn data_dir() -> PathBuf {
+/// Dossiers des données : celui de la version 1.x (`%APPDATA%\PrimaPorts`) et le nôtre (`%APPDATA%\PrimaPorts 2`)
+fn data_dirs() -> (PathBuf, PathBuf) {
     let base = std::env::var_os("APPDATA").map(PathBuf::from).unwrap_or_else(std::env::temp_dir);
-    let dir = base.join("PrimaPorts 2");
-    let _ = primaports_core::engine::adopt_data(&base.join("PrimaPorts"), &dir);
+    (base.join("PrimaPorts"), base.join("PrimaPorts 2"))
+}
+
+/// Dossier des données. Au premier lancement, journal et réglages sont repris de la version 1.x : les deux versions
+/// peuvent ensuite tourner sans s'écraser l'une l'autre.
+pub fn data_dir() -> PathBuf {
+    let (old, dir) = data_dirs();
+    let _ = primaports_core::engine::adopt_data(&old, &dir);
     dir
+}
+
+/// L'utilisateur efface son activité : la part reprise de la version 1.x l'est aussi dans son dossier d'origine.
+/// La reprise a créé notre dossier : sa date de création est celle de la reprise.
+pub fn forget_adopted_history() {
+    let (old, dir) = data_dirs();
+    let created = std::fs::metadata(dir).and_then(|m| m.created()).ok().and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok());
+    primaports_core::engine::forget_adopted(&old, created.map_or(i64::MAX, |d| d.as_millis() as i64));
 }

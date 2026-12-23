@@ -1,7 +1,7 @@
 //! Moteur : réglages, préférences, surnoms, journal des branchements, estimation de la consommation.
 //! Même format de fichiers que PrimaPorts 1.x (`settings.json` et `history.json`) :
 //! le journal et les réglages sont repris tels quels.
-use crate::model::{iso_from_ms, now_ms, Snapshot};
+use crate::model::{iso_from_ms, ms_from_iso, now_ms, Snapshot};
 use crate::ports;
 use serde_json::{json, Map, Value};
 use std::collections::{BTreeMap, HashMap, HashSet};
@@ -188,6 +188,19 @@ pub fn adopt_data(old: &Path, new: &Path) -> std::io::Result<bool> {
     }
     fs::rename(&tmp, new)?;
     Ok(true)
+}
+
+/// Activité effacée par l'utilisateur : la part reprise de l'ancien dossier (`until` : moment de la reprise, en ms) y est
+/// effacée aussi, sinon une copie resterait sur le PC. Ce que l'autre version a noté depuis lui appartient et reste.
+pub fn forget_adopted(old: &Path, until: i64) {
+    let file = old.join("history.json");
+    if let Some(Value::Array(all)) = read_json(&file) {
+        let kept: Vec<&Value> = all.iter().filter(|e| e["time"].as_str().and_then(ms_from_iso).is_some_and(|t| t > until)).collect();
+        if kept.len() < all.len() {
+            let _ = write_atomic(&file, serde_json::to_string(&kept).unwrap_or_default().as_bytes());
+        }
+    }
+    let _ = fs::remove_file(bak_path(&file));
 }
 
 fn with_suffix(file: &Path, suffix: &str) -> PathBuf {
@@ -408,7 +421,7 @@ impl Engine {
         let now = now_ms();
         if record && !p.on_ac {
             if let Some(w) = p.draw_w.filter(|w| *w > 0.0) {
-                if self.settings.draws.last().is_none_or(|l| now - l.at >= DRAW_EVERY_MS) {
+                if self.settings.draws.last().is_none_or(|l| now.saturating_sub(l.at) >= DRAW_EVERY_MS) {
                     self.settings.draws.push(Draw { w, at: now });
                     let n = self.settings.draws.len();
                     if n > 20 {
@@ -418,7 +431,7 @@ impl Engine {
                 }
             }
         }
-        let mut recent: Vec<f64> = self.settings.draws.iter().filter(|d| now - d.at < WEEK_MS).map(|d| d.w).collect();
+        let mut recent: Vec<f64> = self.settings.draws.iter().filter(|d| now.saturating_sub(d.at) < WEEK_MS).map(|d| d.w).collect();
         recent.sort_by(|a, b| a.total_cmp(b));
         p.charger_w = self.settings.charger_w;
         if !recent.is_empty() {
@@ -557,7 +570,7 @@ impl Engine {
     pub fn eject_target(&self, id: &str) -> Result<String, &'static str> {
         let d = self.snapshot.as_ref().and_then(|s| s.device(id)).ok_or("eject-unknown")?;
         match &d.eject {
-            Some(e) if d.category == "storage" && e.len() > 4 && e.len() <= 512 && e[..4].eq_ignore_ascii_case("USB\\") && !e.contains(['\r', '\n', '\0']) => Ok(e.clone()),
+            Some(e) if d.category == "storage" && e.len() > 4 && e.len() <= 512 && e.get(..4).is_some_and(|p| p.eq_ignore_ascii_case("USB\\")) && !e.contains(['\r', '\n', '\0']) => Ok(e.clone()),
             _ => Err("eject-unknown"),
         }
     }
@@ -689,6 +702,33 @@ mod tests {
         e.set_name("A", "Autre").unwrap();
         assert!(!adopt_data(&old, &new).unwrap());
         assert_eq!(Engine::open(&old).settings.names["A"], "Disque photos", "les deux versions ne se gênent plus");
+    }
+
+    #[test]
+    fn effacer_l_activite_efface_aussi_la_copie_d_origine() {
+        let base = tmpdir();
+        let (old, new) = (base.join("PrimaPorts"), base.join("PrimaPorts 2"));
+        fs::create_dir_all(&old).unwrap();
+        let file = old.join("history.json");
+        // Dates du format de la version 1.x (heure locale et décalage)
+        let ev = |time: &str, name: &str| json!({ "type": "added", "time": time, "name": name });
+        let before = json!([ev("2026-12-03T10:00:00.0000000+01:00", "iPhone de Jean"), ev("illisible", "Clé de Jean")]);
+        fs::write(&file, before.to_string()).unwrap();
+        fs::write(old.join("history.json.bak"), before.to_string()).unwrap();
+        assert!(adopt_data(&old, &new).unwrap());
+        let adopted = ms_from_iso("2026-12-03T09:30:00Z").unwrap();
+        // La version 1.x, toujours utilisée, a noté un branchement depuis
+        let later = json!([ev("2026-12-03T11:00:00.0000000+01:00", "Souris"), before[0], before[1]]);
+        fs::write(&file, later.to_string()).unwrap();
+        let mut e = Engine::open(&new);
+        assert_eq!(e.history.len(), 2);
+        e.clear_history();
+        forget_adopted(&old, adopted);
+        let left = fs::read_to_string(&file).unwrap();
+        assert!(!left.contains("Jean") && left.contains("Souris"), "{left}");
+        assert!(!old.join("history.json.bak").exists());
+        forget_adopted(&base.join("absent"), adopted); // pas de version 1.x : rien à faire
+        assert!(!base.join("absent").exists());
     }
 
     #[test]

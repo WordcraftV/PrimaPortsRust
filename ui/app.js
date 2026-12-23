@@ -287,7 +287,7 @@ function row(d) {
   const shown = d.category === 'display' && infoOf(d, 'mode');
   if (shown) facts.push(`<span class="chip soft ${tip?.kind === 'screen' ? 'warn' : ''}" title="${esc(tip?.kind === 'screen' ? tipText : L.t('info.mode'))}">${tip?.kind === 'screen' ? icon('warn') : ''}${esc(L.mode(shown))}</span>`);
   if (d.category === 'dock') facts.push(`<span class="chip soft">${esc(dockSummary(d))}</span>`);
-  if (d.battery != null) facts.push(`<span class="chip soft" title="${esc(L.t('dev.battery'))}">${icon('battery')}${d.battery} %</span>`);
+  if (d.battery != null) facts.push(`<span class="chip soft" title="${esc(L.t('dev.battery'))}">${icon('battery')}${esc(d.battery)} %</span>`);
   if (isMuted(d.id)) facts.push(`<span class="chip soft" title="${esc(L.t('dev.muted'))}" aria-label="${esc(L.t('dev.muted'))}">${icon('bellOff')}</span>`);
   // Surnom : le nom d'origine passe en sous-titre
   const sub = [d.alias ? L.originalName(d) : d.vendor, L.category(d.category)].filter(Boolean).join(' · ');
@@ -585,7 +585,7 @@ function renderPower(p) {
     [t('power.usbRow'), `${num(p.usbW || 0)} W`],
   ].filter(Boolean);
 
-  const pct = p.batteryPercent ?? 0;
+  const pct = Math.max(0, Math.min(100, Number(p.batteryPercent) || 0));
   const runtime = p.remainingMinutes ? `${Math.floor(p.remainingMinutes / 60)} h ${String(p.remainingMinutes % 60).padStart(2, '0')}` : null;
   const batRows = [
     p.capacityWh && [t('power.energy'), `${num(p.remainingWh)} / ${num(p.capacityWh)} Wh`],
@@ -640,7 +640,7 @@ function renderHistory() {
   if (!list.length) { setHtml(el, `<li class="none">${L.t('log.noResult')}</li>`); return; }
   setHtml(el, list.slice(0, state.lq || state.logKind !== 'all' ? HISTORY_MAX : 40).map(e => {
     const port = eventPort(e);
-    return `<li class="${e.type}"><i class="dot"></i>
+    return `<li class="${e.type === 'added' ? 'added' : 'removed'}"><i class="dot"></i>
       <span><b>${esc(nameOf(e))}</b><span>${esc(L.t('ev.' + e.type))}${port ? ' · ' + esc(port) : ''}</span></span>
       <time datetime="${esc(e.time)}" title="${esc(new Date(e.time).toLocaleString(L.locale))}">${esc(when(e.time))}</time></li>`;
   }).join(''));

@@ -60,7 +60,8 @@ impl Mode {
             return Some(("size", format!("{} × {}", self.w, self.h), format!("{} × {}", self.native_w, self.native_h)));
         }
         // 59 et 60 Hz, 143 et 144 Hz : même fréquence, arrondie autrement
-        if self.hz > 1 && self.max_hz >= self.hz + 10 && self.max_hz * 5 >= self.hz * 6 {
+        let (hz, max) = (self.hz as u64, self.max_hz as u64);
+        if hz > 1 && max >= hz + 10 && max * 5 >= hz * 6 {
             return Some(("hz", format!("{} Hz", self.hz), format!("{} Hz", self.max_hz)));
         }
         None
@@ -127,6 +128,7 @@ mod tests {
         assert_eq!(Mode { hz: 59, max_hz: 60, ..m }.below(), None);
         assert_eq!(Mode { hz: 60, max_hz: 75, ..m }.below().map(|x| x.0), Some("hz"));
         assert_eq!(Mode { hz: 1, max_hz: 60, ..m }.below(), None, "fréquence inconnue");
+        assert_eq!(Mode { hz: u32::MAX, max_hz: u32::MAX, ..m }.below(), None, "valeur absurde d'un pilote");
         assert_eq!(Mode { native_w: 0, native_h: 0, hz: 144, ..m }.below(), None);
         assert_eq!(Mode::from_info(&m.info()), Some(m));
         assert_eq!(Mode::from_info(&json!(null)), None);

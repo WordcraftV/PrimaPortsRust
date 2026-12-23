@@ -44,6 +44,7 @@ impl Shared {
 pub type SharedState = Arc<Shared>;
 
 fn main() {
+    os::system_libraries_only(); // avant tout le reste
     let start_hidden = std::env::args().any(|a| a == "--hidden");
     let dir = os::data_dir();
     let clean = log::start(&dir);

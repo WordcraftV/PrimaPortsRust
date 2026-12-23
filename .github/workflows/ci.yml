@@ -8,17 +8,21 @@ on:
 permissions:
   contents: read
 
+# Modules externes figés sur un commit précis : une étiquette comme « v4 » peut être déplacée par quelqu'un d'autre.
+
 jobs:
   test:
     name: Tests (Windows)
     runs-on: windows-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: 22
           cache: npm
-      - uses: Swatinem/rust-cache@v2
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
       - run: npm ci
       - name: Tests de l'interface (textes, exports anonymes, apparence)
         run: npm test
@@ -35,6 +39,13 @@ jobs:
           if (-not $s.computer.name) { throw 'Collecte vide' }
           "PC : $($s.computer.model) · $(@($s.devices).Count) appareil(s) · $(@($s.ports).Count) prise(s)"
           & target/release/primaports-collect.exe --bench 30
+      # Programme sans la protection de PrimaPorts : il sert de témoin au contrôle de la version portable
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: interne-temoin-ci
+          path: target/release/primaports-collect.exe
+          retention-days: 1
+          if-no-files-found: error
       - name: Comparaison avec l'ancien collecteur PowerShell
         shell: powershell
         run: .\tools\compare.ps1
@@ -44,16 +55,18 @@ jobs:
     name: Failles connues
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: 22
-      - uses: actions/cache@v4
+      - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
         with:
           path: ~/.cargo/bin/cargo-audit
           key: cargo-audit-1
       - run: test -x ~/.cargo/bin/cargo-audit || cargo install cargo-audit --locked
-      - run: cargo audit
+      - run: cargo audit --deny yanked   # faille connue, ou version retirée par ses auteurs
       - run: npm audit --package-lock-only
 
   build:
@@ -61,12 +74,14 @@ jobs:
     needs: test
     runs-on: windows-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: 22
           cache: npm
-      - uses: Swatinem/rust-cache@v2
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
       - run: npm ci
       - run: npm run build
       - name: Fichiers produits
@@ -81,31 +96,31 @@ jobs:
       - name: Consommation mesurée (mémoire, processeur)
         shell: pwsh
         run: ./tools/measure.ps1 -Exe target/release/PrimaPorts.exe
-      # Lancée comme par un utilisateur, depuis un dossier quelconque : dossier de données, journal, notifications
-      - name: Version portable, premier lancement
-        shell: powershell
-        run: |
-          $ErrorActionPreference = 'Stop'
-          Get-Process PrimaPorts* -ErrorAction SilentlyContinue | Stop-Process -Force
-          $new = "$env:APPDATA\PrimaPorts 2"
-          Remove-Item $new -Recurse -Force -ErrorAction SilentlyContinue
-          New-Item -ItemType Directory -Force "$env:APPDATA\PrimaPorts" | Out-Null
-          '{"chargerW": 65}' | Set-Content "$env:APPDATA\PrimaPorts\settings.json" -Encoding ASCII
-          $p = Start-Process (Get-ChildItem out/*portable.exe | Select-Object -First 1).FullName -ArgumentList '--hidden' -PassThru
-          Start-Sleep 12
-          if ($p.HasExited) { throw 'PrimaPorts s''est arrêté' }
-          Stop-Process -Id $p.Id -Force
-          Get-Content "$new\diagnostic.log" -Encoding UTF8
-          if (-not (Select-String -Path "$new\diagnostic.log" -Pattern 'collecte :' -Quiet)) { throw 'Aucune collecte au journal' }
-          if ((Get-Content "$new\settings.json" -Raw | ConvertFrom-Json).chargerW -ne 65) { throw 'Réglages de la version 1.x non repris' }
-          if (-not (Test-Path 'HKCU:\Software\Classes\AppUserModelId\fr.primatoria.primaports')) { throw 'Notifications non déclarées' }
-          [Windows.UI.Notifications.ToastNotificationManager, Windows.UI.Notifications, ContentType = WindowsRuntime] | Out-Null
-          foreach ($id in 'fr.primatoria.primaports', 'essai.inconnu') {
-            $r = try { [Windows.UI.Notifications.ToastNotificationManager]::CreateToastNotifier($id).Setting } catch { $_.Exception.Message }
-            "Notifications de « $id » selon Windows : $r"
-          }
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: PrimaPorts-windows
           path: out/*.exe
           if-no-files-found: error
+
+  # Exactement les fichiers que l'on télécharge depuis cette page, relus comme le fait la publication (release.yml)
+  portable:
+    name: Version portable, comme téléchargée
+    needs: build
+    runs-on: windows-latest
+    permissions:
+      contents: read
+      actions: read   # relire les fichiers construits
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - name: Téléchargement
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh run download $env:GITHUB_RUN_ID --name PrimaPorts-windows --dir out --repo $env:GITHUB_REPOSITORY
+          gh run download $env:GITHUB_RUN_ID --name interne-temoin-ci --dir temoin --repo $env:GITHUB_REPOSITORY
+      - name: Premier lancement, et faux fichiers système à côté du programme
+        shell: pwsh
+        run: ./tools/check-portable.ps1 -Exe (Get-ChildItem out/*portable.exe).FullName -Control temoin/primaports-collect.exe
