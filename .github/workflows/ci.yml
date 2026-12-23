@@ -104,7 +104,7 @@ jobs:
 
   # Exactement les fichiers que l'on télécharge depuis cette page, relus comme le fait la publication (release.yml)
   portable:
-    name: Version portable, comme téléchargée
+    name: Installeur et version portable, comme téléchargés
     needs: build
     runs-on: windows-latest
     permissions:
@@ -121,6 +121,6 @@ jobs:
         run: |
           gh run download $env:GITHUB_RUN_ID --name PrimaPorts-windows --dir out --repo $env:GITHUB_REPOSITORY
           gh run download $env:GITHUB_RUN_ID --name interne-temoin-ci --dir temoin --repo $env:GITHUB_REPOSITORY
-      - name: Premier lancement, et faux fichiers système à côté du programme
+      - name: Premier lancement, et faux fichiers système à côté des programmes
         shell: pwsh
-        run: ./tools/check-portable.ps1 -Exe (Get-ChildItem out/*portable.exe).FullName -Control temoin/primaports-collect.exe
+        run: ./tools/check-portable.ps1 -Exe (Get-ChildItem out/*portable.exe).FullName -Setup (Get-ChildItem out/*Setup*.exe).FullName -Control temoin/primaports-collect.exe

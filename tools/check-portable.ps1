@@ -1,36 +1,64 @@
 <#
-  Vérifie la version portable telle qu'un utilisateur la télécharge (intégration continue, sous Windows).
-  1. Premier lancement : données de la version 1.x reprises, journal technique anonyme, notifications déclarées.
-  2. Faux fichiers système posés à côté du programme, comme dans un dossier Téléchargements piégé : aucun ne doit être
-     chargé, et la fenêtre s'ouvre normalement. Un programme témoin, sans protection, doit s'y laisser prendre : sinon ce
-     contrôle ne prouverait rien.
-  3. Relance juste après un arrêt brutal, quand le moteur web du lancement précédent tourne encore.
-    pwsh tools/check-portable.ps1 -Exe PrimaPorts-2.4.1-portable.exe -Control primaports-collect.exe
+  Vérifie les fichiers à télécharger tels qu'un utilisateur les lance (intégration continue, sous Windows).
+  - Premier lancement : données de la version 1.x reprises, notifications déclarées.
+  - Faux fichiers système à côté du programme, comme dans un dossier Téléchargements piégé : ni la version portable ni
+    l'installeur n'en chargent un seul, et tout fonctionne. Un programme témoin, sans protection, doit s'y laisser
+    prendre : sinon ce contrôle ne prouverait rien.
+  - Relance juste après un arrêt brutal, quand le moteur web du lancement précédent tourne peut-être encore.
+  - Journal technique : ni le nom de l'utilisateur, ni celui du PC.
+  Toutes les étapes sont menées, même si l'une d'elles échoue ; le contrôle échoue à la fin.
+    pwsh tools/check-portable.ps1 -Exe PrimaPorts-2.4.1-portable.exe -Setup PrimaPorts-Setup-2.4.1.exe -Control primaports-collect.exe
 #>
-param([Parameter(Mandatory)][string]$Exe, [Parameter(Mandatory)][string]$Control)
+param([Parameter(Mandatory)][string]$Exe, [Parameter(Mandatory)][string]$Setup, [Parameter(Mandatory)][string]$Control)
 if (-not $env:CI) { throw 'Contrôle réservé à la CI : il efface les données de PrimaPorts de ce PC.' }
 $ErrorActionPreference = 'Stop'
-$Exe = (Resolve-Path $Exe).Path; $Control = (Resolve-Path $Control).Path
+$Exe = (Resolve-Path $Exe).Path; $Setup = (Resolve-Path $Setup).Path; $Control = (Resolve-Path $Control).Path
 $system = "$env:SystemRoot\System32"; $old = "$env:APPDATA\PrimaPorts"; $new = "$env:APPDATA\PrimaPorts 2"
 function New-Folder([string]$Name) { (New-Item -ItemType Directory -Force (Join-Path $env:RUNNER_TEMP $Name)).FullName }
 
+$failed = @(); $normal = @()
+function Test-Step([string]$Name, [scriptblock]$Body) {
+    try { $detail = & $Body; "OK     $Name$(if ($detail) { " : $detail" })" }
+    catch { $script:failed += $Name; "ÉCHEC  $Name : $($_.Exception.Message)" }
+}
+
+# ---------------------------------------------------------------- lancer et arrêter PrimaPorts
 # Processus du moteur web de PrimaPorts (d'autres programmes utilisent WebView2)
 function Get-WebView { Get-CimInstance Win32_Process -Filter "Name='msedgewebview2.exe'" | Where-Object { $_.CommandLine -like '*fr.primatoria.primaports*' } }
 
-# Arrêt brutal, comme depuis le Gestionnaire des tâches. Le moteur web survit un moment à PrimaPorts : sauf avec -Now, on
-# attend sa fin, sinon le lancement suivant s'y raccroche au lieu de démarrer le sien.
+# Arrêt brutal, comme depuis le Gestionnaire des tâches. Sauf avec -Now, attend aussi la fin du moteur web.
 function Stop-App([switch]$Now) {
     foreach ($q in @(Get-Process PrimaPorts* -ErrorAction SilentlyContinue)) { $q | Stop-Process -Force; [void]$q.WaitForExit(20000) }
-    if ($Now -or -not (Get-WebView)) { return }
     $clock = [Diagnostics.Stopwatch]::StartNew()
-    while (Get-WebView) {
+    while (-not $Now -and (Get-WebView)) {
         if ($clock.Elapsed.TotalSeconds -gt 40) {
-            'Moteur web toujours là 40 s après PrimaPorts : arrêté de force'
+            Write-Host 'Moteur web toujours là 40 s après PrimaPorts : arrêté de force'
             Get-WebView | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
         }
         Start-Sleep 1
     }
-    'Moteur web arrêté {0:N0} s après PrimaPorts' -f $clock.Elapsed.TotalSeconds
+}
+
+# Lance PrimaPorts fenêtre ouverte et attend que l'interface soit chargée : une fois ses données reçues, elle fait
+# enregistrer ses couleurs dans window.json. Donne les bibliothèques chargées par PrimaPorts et par son moteur web.
+function Get-Loaded([string]$Path) {
+    $layout = "$new\window.json"
+    if (Test-Path $layout) { Remove-Item $layout }
+    $p = Start-Process $Path -WorkingDirectory (Split-Path $Path) -PassThru
+    $null = $p.Handle   # sans cela, le code de sortie n'est pas gardé
+    $clock = [Diagnostics.Stopwatch]::StartNew()
+    while (-not ((Get-Content $layout -Raw -ErrorAction SilentlyContinue) -match '"bg":"#')) {
+        if ($p.HasExited) { throw ("PrimaPorts s'arrête au démarrage (code 0x{0:X8})" -f $p.ExitCode) }
+        if ($clock.Elapsed.TotalSeconds -gt 45) { Show-State $p; throw "l'interface ne se charge pas" }
+        Start-Sleep -Milliseconds 200
+    }
+    $p.Refresh()
+    Write-Host ('       interface chargée en {0:N1} s, fenêtre « {1} »' -f $clock.Elapsed.TotalSeconds, $p.MainWindowTitle)
+    Start-Sleep 5   # débit en direct, Wi-Fi… : des bibliothèques sont chargées après coup
+    if ($p.HasExited) { throw ("PrimaPorts s'est arrêté (code 0x{0:X8})" -f $p.ExitCode) }
+    $web = @(Get-WebView)
+    if (-not $web) { Show-State $p; throw 'moteur web introuvable' }
+    foreach ($id in @($p.Id) + $web.ProcessId) { try { (Get-Process -Id $id).Modules.FileName } catch { "illisible : $id" } }
 }
 
 # Ce qu'il faut pour comprendre un échec sans avoir la machine sous la main
@@ -43,49 +71,51 @@ function Show-State($Process) {
     } | Out-Host
 }
 
-# Lance PrimaPorts fenêtre ouverte et attend que l'interface soit chargée : une fois ses données reçues, elle fait
-# enregistrer ses couleurs dans window.json. Donne les bibliothèques chargées par PrimaPorts et par son moteur web.
-function Get-Loaded([string]$Path) {
-    $layout = "$new\window.json"
-    if (Test-Path $layout) { Remove-Item $layout }
-    $p = Start-Process $Path -WorkingDirectory (Split-Path $Path) -PassThru
-    $null = $p.Handle   # sans cela, le code de sortie n'est pas gardé
-    $clock = [Diagnostics.Stopwatch]::StartNew()
-    while (-not ((Get-Content $layout -Raw -ErrorAction SilentlyContinue) -match '"bg":"#')) {
-        if ($p.HasExited) { throw ('PrimaPorts ne démarre pas (code 0x{0:X8})' -f $p.ExitCode) }
-        if ($clock.Elapsed.TotalSeconds -gt 45) { Show-State $p; throw "L'interface ne se charge pas" }
-        Start-Sleep -Milliseconds 200
-    }
-    $p.Refresh()
-    Write-Host ('Interface chargée en {0:N1} s, fenêtre « {1} »' -f $clock.Elapsed.TotalSeconds, $p.MainWindowTitle)
-    Start-Sleep 5   # débit en direct, Wi-Fi… : des bibliothèques sont chargées après coup
-    if ($p.HasExited) { throw ("PrimaPorts s'est arrêté (code 0x{0:X8})" -f $p.ExitCode) }
-    $web = @(Get-WebView)
-    if (-not $web) { Show-State $p; throw 'Moteur web de PrimaPorts introuvable' }
-    foreach ($id in @($p.Id) + $web.ProcessId) { try { (Get-Process -Id $id).Modules.FileName } catch { "illisible : $id" } }
-}
-
-# ---------------------------------------------------------------- 1. premier lancement
+# ---------------------------------------------------------------- dans un dossier normal
 Stop-App
 Remove-Item $new, $old -Recurse -Force -ErrorAction SilentlyContinue
 New-Item -ItemType Directory -Force $old | Out-Null
 '{"chargerW": 65}' | Set-Content "$old\settings.json"
-$p = Start-Process $Exe -ArgumentList '--hidden' -PassThru
-Start-Sleep 12
-if ($p.HasExited) { throw "PrimaPorts s'est arrêté (code $($p.ExitCode))" }
+Test-Step 'Premier lancement, fenêtre cachée' {
+    $p = Start-Process $Exe -ArgumentList '--hidden' -PassThru
+    $null = $p.Handle
+    Start-Sleep 12
+    if ($p.HasExited) { throw "PrimaPorts s'est arrêté (code $($p.ExitCode))" }
+    Stop-App
+    if (-not ((Get-Content "$new\diagnostic.log" -Encoding utf8) -match 'collecte :')) { throw 'aucune collecte au journal' }
+    if ((Get-Content "$new\settings.json" -Raw | ConvertFrom-Json).chargerW -ne 65) { throw 'réglages de la version 1.x non repris' }
+    if (-not (Test-Path 'HKCU:\Software\Classes\AppUserModelId\fr.primatoria.primaports')) { throw 'notifications non déclarées' }
+}
+Test-Step 'Fenêtre ouverte' { $script:normal = @(Get-Loaded $Exe | Sort-Object -Unique) }
 Stop-App
-if (-not ((Get-Content "$new\diagnostic.log" -Encoding utf8) -match 'collecte :')) { throw 'Aucune collecte au journal' }
-if ((Get-Content "$new\settings.json" -Raw | ConvertFrom-Json).chargerW -ne 65) { throw 'Réglages de la version 1.x non repris' }
-if (-not (Test-Path 'HKCU:\Software\Classes\AppUserModelId\fr.primatoria.primaports')) { throw 'Notifications non déclarées' }
-'Premier lancement : correct'
 
-# ---------------------------------------------------------------- 2. faux fichiers système à côté du programme
-# Une vraie bibliothèque de Windows, sans rapport, sous le nom de chacune de celles que PrimaPorts charge : si Windows la
-# prend pour la bonne, elle ne contient pas ce qui est demandé et le programme ne démarre pas
-$names = @(Get-Loaded $Exe | Where-Object { $_ -like "$system\*.dll" } | Split-Path -Leaf | Sort-Object -Unique)
-Stop-App
+# ---------------------------------------------------------------- au milieu de faux fichiers système
+# Avant la première ligne du programme, Windows ne protège que ses bibliothèques les plus courantes (« KnownDLLs ») et les
+# noms « api-ms-win-… ». Une autre, même prise dans son dossier, peut en demander une nouvelle, cherchée d'abord à côté du
+# programme : elle doit être chargée au premier usage (voir src-tauri/build.rs).
+function Get-StartupImports([string]$Path) {
+    $bytes = [IO.File]::ReadAllBytes($Path)
+    $head = [Reflection.PortableExecutable.PEReader]::new([IO.MemoryStream]::new($bytes)).PEHeaders
+    function Get-Offset([int]$Address) { $s = $head.SectionHeaders[$head.GetContainingSectionIndex($Address)]; $Address - $s.VirtualAddress + $s.PointerToRawData }
+    # Table d'importation : cinq nombres par bibliothèque, le quatrième donne l'adresse de son nom ; zéro à la fin
+    for ($i = Get-Offset $head.PEHeader.ImportTableDirectory.RelativeVirtualAddress; $name = [BitConverter]::ToInt32($bytes, $i + 12); $i += 20) {
+        $from = Get-Offset $name
+        [Text.Encoding]::ASCII.GetString($bytes, $from, [Array]::IndexOf($bytes, [byte]0, $from) - $from)
+    }
+}
+Test-Step 'Bibliothèques demandées au démarrage' {
+    $known = @((Get-ItemProperty 'HKLM:\SYSTEM\CurrentControlSet\Control\Session Manager\KnownDLLs').PSObject.Properties.Value) + 'ntdll.dll'
+    $all = @(Get-StartupImports $Exe)
+    $bad = @($all | Where-Object { $_ -notin $known -and $_ -notmatch '^(api|ext)-ms-' })
+    if ($bad) { throw "non protégées par Windows, à charger au premier usage : $($bad -join ', ')" }
+    "$($all.Count), toutes protégées par Windows"
+}
+
+# Un faux pour chaque bibliothèque de Windows : une vraie, sans rapport, sous le nom d'une autre. Si Windows la prend pour
+# la bonne, elle ne contient pas ce qui est demandé et le programme ne fonctionne pas.
 $trap = New-Folder 'Telechargements'
-foreach ($n in $names) { Copy-Item "$system\mpr.dll" (Join-Path $trap $n) }
+$names = (Get-ChildItem "$system\*.dll").Name
+foreach ($n in $names) { [IO.File]::Copy("$system\mpr.dll", "$trap\$n") }
 "$($names.Count) faux fichiers système posés à côté du programme"
 
 # Témoin : pas de fenêtre d'erreur qui attendrait un clic (réglage transmis aux programmes lancés d'ici)
@@ -98,24 +128,46 @@ function Test-Control([string]$Folder) {
     if (-not $c.WaitForExit(20000)) { $c.Kill(); return $false }
     $c.ExitCode -eq 0
 }
-if (-not (Test-Control (New-Folder 'Dossier sain'))) { throw 'Le témoin ne fonctionne pas, même dans un dossier sain' }
-if (Test-Control $trap) { throw 'Le témoin ne se laisse pas prendre : ce contrôle ne prouve rien' }
-'Témoin sans protection : piégé, comme prévu'
+Test-Step 'Témoin sans protection : piégé' {
+    if (-not (Test-Control (New-Folder 'Dossier sain'))) { throw 'il ne fonctionne pas, même dans un dossier sain' }
+    if (Test-Control $trap) { throw 'il ne se laisse pas prendre : ce contrôle ne prouve rien' }
+}
 
-$copy = Join-Path $trap 'PrimaPorts.exe'; Copy-Item $Exe $copy
-$loaded = @(Get-Loaded $copy | Where-Object { $_ -like "$trap\*.dll" } | Sort-Object -Unique)
-if ($loaded) { throw "Faux fichiers chargés par PrimaPorts : $($loaded -join ', ')" }
-"PrimaPorts : les $($names.Count) faux fichiers sont ignorés, et la fenêtre s'ouvre"
-
-# ---------------------------------------------------------------- 3. relance juste après un arrêt brutal
-Stop-App -Now
-$left = @(Get-WebView).Count
-[void](Get-Loaded $Exe)
-"Relance immédiate ($left processus du moteur web encore là) : la fenêtre s'ouvre"
+# Lance un exemplaire de PrimaPorts et vérifie qu'aucun faux n'est chargé ; sinon, dit quelle bibliothèque l'a demandé
+function Test-Trapped([string]$Path) {
+    $loaded = @(Get-Loaded $Path | Where-Object { $_ -like "$trap\*.dll" } | Split-Path -Leaf | Sort-Object -Unique)
+    if (-not $loaded) { return }
+    $files = @($normal -like "$system\*.dll")
+    throw 'faux fichiers chargés : ' + (($loaded | ForEach-Object {
+        $by = if ($files) { (Select-String -Path $files -Pattern $_ -SimpleMatch -Encoding ascii -List).Filename }
+        "$_ (demandé par $($by -join ', '))"
+    }) -join ' ; ')
+}
+Test-Step 'Version portable, au milieu des faux fichiers' {
+    $copy = Join-Path $trap 'PrimaPorts.exe'; Copy-Item $Exe $copy
+    Test-Trapped $copy
+}
 Stop-App
+Test-Step 'Installeur, au milieu des faux fichiers' {
+    $copy = Join-Path $trap 'PrimaPorts-Setup.exe'; Copy-Item $Setup $copy
+    $i = Start-Process $copy -ArgumentList '/S' -WorkingDirectory $trap -PassThru
+    $null = $i.Handle
+    if (-not $i.WaitForExit(90000)) { $i.Kill(); throw 'il ne se termine pas' }
+    if ($i.ExitCode) { throw ('code 0x{0:X8}' -f $i.ExitCode) }
+    Test-Trapped "$env:LOCALAPPDATA\PrimaPorts\PrimaPorts.exe"
+}
 
-# Tout ce qui précède est au journal : ni le nom de l'utilisateur, ni celui du PC
-$log = Get-Content "$new\diagnostic.log" -Encoding utf8
-$log
-if ($log -match [regex]::Escape($env:USERNAME) -or $log -match [regex]::Escape($env:COMPUTERNAME)) { throw "Nom de l'utilisateur ou du PC dans le journal" }
-'Journal : anonyme'
+# ---------------------------------------------------------------- relance et journal
+Test-Step 'Relance juste après un arrêt brutal' {
+    Stop-App -Now
+    $left = @(Get-WebView).Count
+    [void](Get-Loaded $Exe)
+    "$left processus du moteur web encore là"
+}
+Stop-App
+Test-Step 'Journal anonyme' {
+    $log = Get-Content "$new\diagnostic.log" -Encoding utf8
+    $log | Out-Host
+    if ($log -match [regex]::Escape($env:USERNAME) -or $log -match [regex]::Escape($env:COMPUTERNAME)) { throw "nom de l'utilisateur ou du PC" }
+}
+if ($failed) { throw "En échec : $($failed -join ' ; ')" }
