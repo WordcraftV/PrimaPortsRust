@@ -8,11 +8,11 @@
 
 [Français](README.md) · **English**
 
-[![Latest release](https://img.shields.io/github/v/release/SkyFrostYT/PrimaPorts?label=version&color=16a35a)](https://github.com/SkyFrostYT/PrimaPorts/releases/latest)
+[![Latest release](https://img.shields.io/github/v/release/WordcraftV/PrimaPortsRust?label=version&color=16a35a)](https://github.com/WordcraftV/PrimaPortsRust/releases/latest)
 ![Windows 10 / 11](https://img.shields.io/badge/Windows-10%20%2F%2011-0078D4)
-[![Downloads](https://img.shields.io/github/downloads/SkyFrostYT/PrimaPorts/total?label=downloads&color=444852)](https://github.com/SkyFrostYT/PrimaPorts/releases)
+[![Downloads](https://img.shields.io/github/downloads/WordcraftV/PrimaPortsRust/total?label=downloads&color=444852)](https://github.com/WordcraftV/PrimaPortsRust/releases)
 
-### [⬇ Download PrimaPorts for Windows](https://github.com/SkyFrostYT/PrimaPorts/releases/latest)
+### [⬇ Download PrimaPorts for Windows](https://github.com/WordcraftV/PrimaPortsRust/releases/latest)
 
 </div>
 
@@ -57,7 +57,7 @@ window: one glance tells you **which port is in use, by what, at what speed and 
 
 ## Installation
 
-1. Download the [latest release](https://github.com/SkyFrostYT/PrimaPorts/releases/latest):
+1. Download the [latest release](https://github.com/WordcraftV/PrimaPortsRust/releases/latest):
    - **`PrimaPorts-Setup-x.y.z.exe`**: installer, with Desktop and Start menu shortcuts (recommended);
    - **`PrimaPorts-x.y.z-portable.exe`**: no installation, just run it.
 2. Run the file. Since the executable is not code-signed, Windows SmartScreen may show

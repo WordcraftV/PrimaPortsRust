@@ -8,11 +8,11 @@
 
 **Français** · [English](README.en.md)
 
-[![Dernière version](https://img.shields.io/github/v/release/SkyFrostYT/PrimaPorts?label=version&color=16a35a)](https://github.com/SkyFrostYT/PrimaPorts/releases/latest)
+[![Dernière version](https://img.shields.io/github/v/release/WordcraftV/PrimaPortsRust?label=version&color=16a35a)](https://github.com/WordcraftV/PrimaPortsRust/releases/latest)
 ![Windows 10 / 11](https://img.shields.io/badge/Windows-10%20%2F%2011-0078D4)
-[![Téléchargements](https://img.shields.io/github/downloads/SkyFrostYT/PrimaPorts/total?label=t%C3%A9l%C3%A9chargements&color=444852)](https://github.com/SkyFrostYT/PrimaPorts/releases)
+[![Téléchargements](https://img.shields.io/github/downloads/WordcraftV/PrimaPortsRust/total?label=t%C3%A9l%C3%A9chargements&color=444852)](https://github.com/WordcraftV/PrimaPortsRust/releases)
 
-### [⬇ Télécharger PrimaPorts pour Windows](https://github.com/SkyFrostYT/PrimaPorts/releases/latest)
+### [⬇ Télécharger PrimaPorts pour Windows](https://github.com/WordcraftV/PrimaPortsRust/releases/latest)
 
 </div>
 
@@ -59,7 +59,7 @@ prise est utilisée, par quoi, à quelle vitesse et avec quelle puissance**.
 
 ## Installation
 
-1. Téléchargez la [dernière version](https://github.com/SkyFrostYT/PrimaPorts/releases/latest) :
+1. Téléchargez la [dernière version](https://github.com/WordcraftV/PrimaPortsRust/releases/latest) :
    - **`PrimaPorts-Setup-x.y.z.exe`** : installeur, avec raccourcis sur le Bureau et dans le menu Démarrer (recommandé) ;
    - **`PrimaPorts-x.y.z-portable.exe`** : version sans installation, à lancer directement.
 2. Lancez le fichier. L'exécutable n'étant pas signé numériquement, Windows SmartScreen peut afficher
