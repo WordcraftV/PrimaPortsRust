@@ -7,7 +7,7 @@
   - Relance juste après un arrêt brutal, quand le moteur web du lancement précédent tourne peut-être encore.
   - Journal technique : ni le nom de l'utilisateur, ni celui du PC.
   Toutes les étapes sont menées, même si l'une d'elles échoue ; le contrôle échoue à la fin.
-    pwsh tools/check-portable.ps1 -Exe PrimaPorts-2.5.0-portable.exe -Setup PrimaPorts-Setup-2.5.0.exe -Control primaports-collect.exe
+    pwsh tools/check-portable.ps1 -Exe PrimaPorts-2.5.1-portable.exe -Setup PrimaPorts-Setup-2.5.1.exe -Control primaports-collect.exe
 #>
 param([Parameter(Mandatory)][string]$Exe, [Parameter(Mandatory)][string]$Setup, [Parameter(Mandatory)][string]$Control)
 if (-not $env:CI) { throw 'Contrôle réservé à la CI : il efface les données de PrimaPorts de ce PC.' }

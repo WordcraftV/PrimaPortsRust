@@ -275,7 +275,7 @@ pub struct Engine {
     hidden: BTreeSet<String>,
     /// Dernière écriture du journal
     history_saved: i64,
-    /// Disque que l'utilisateur vient d'éjecter : il le sait, son départ n'est pas notifié
+    /// Disques que l'utilisateur vient d'éjecter : il le sait, leur départ n'est pas notifié
     leaving: Vec<String>,
 }
 
@@ -682,9 +682,9 @@ impl Engine {
         out
     }
 
-    /// Éjection réussie, déjà annoncée à l'utilisateur
+    /// Éjection réussie, déjà annoncée à l'utilisateur. Une autre attend peut-être la même collecte : elle s'y ajoute.
     pub fn ejected(&mut self, target: &str) {
-        self.leaving = self.snapshot.iter().flat_map(|s| &s.devices).filter(|d| d.eject.as_deref() == Some(target)).map(|d| d.id.clone()).collect();
+        self.leaving.extend(self.snapshot.iter().flat_map(|s| &s.devices).filter(|d| d.eject.as_deref() == Some(target)).map(|d| d.id.clone()));
     }
 
     /// Conseil affiché : réglage correspondant actif, conseil pas masqué
@@ -1018,6 +1018,12 @@ mod tests {
         let ev = e.apply(snap(vec![all().remove(2)]));
         assert_eq!(ev.iter().map(|x| x["quiet"].clone()).collect::<Vec<_>>(), [json!(true), json!(true)]);
         assert_eq!(e.history.len(), 2, "l'activité, elle, le note");
+        // Deux clés éjectées coup sur coup, avant la collecte suivante : aucune n'est annoncée « débranchée »
+        let mut two = Engine::open(tmpdir());
+        two.apply(snap(all()));
+        two.ejected("USB\\VID_05E3\\1");
+        two.ejected("USB\\VID_0781\\2");
+        assert!(two.apply(snap(vec![])).iter().all(|x| x["quiet"] == true));
         // Rebranchés puis arrachés : cette fois, c'est à signaler
         assert!(e.apply(snap(all())).iter().all(|x| x.get("quiet").is_none()));
         assert!(e.apply(snap(vec![])).iter().all(|x| x.get("quiet").is_none()));

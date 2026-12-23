@@ -13,6 +13,8 @@ use tauri::{AppHandle, Emitter, LogicalPosition, LogicalSize, Manager, WebviewUr
 
 const LABEL: &str = "main";
 const DESTROY_AFTER: Duration = Duration::from_secs(30);
+/// Fenêtre refusée par WebView2 : un essai par seconde, vingt au plus
+const ATTEMPTS: u32 = 20;
 
 #[derive(Serialize, Deserialize, Clone, Debug, Default)]
 #[serde(default)]
@@ -138,7 +140,7 @@ pub fn show(app: &AppHandle) {
             let _ = w.set_focus();
             s.window.visible.store(true, Ordering::SeqCst);
         }
-        None => create(app),
+        None => create(app, 1),
     }
     s.worker.refresh(); // données fraîches à l'ouverture
 }
@@ -225,7 +227,7 @@ fn initial_bounds(app: &AppHandle, s: &State) -> (f64, f64, Option<(f64, f64)>, 
     (w, h, Some((mx + ((mw - w) / 2.0).round(), my + ((mh - h) / 2.0).round())), zoom)
 }
 
-fn create(app: &AppHandle) {
+fn create(app: &AppHandle, attempt: u32) {
     let Some(s) = state(app) else { return };
     let (w, h, pos, zoom) = initial_bounds(app, &s.window);
     s.window.layout.lock().unwrap().zoom = Some(zoom);
@@ -250,8 +252,11 @@ fn create(app: &AppHandle) {
     }
     let win = match b.build() {
         Ok(w) => w,
-        Err(e) => return log::write(&format!("fenêtre impossible à créer (WebView2 ?) : {e}")),
+        Err(e) => return retry(app, attempt, &e.to_string()),
     };
+    if attempt > 1 {
+        log::write(&format!("fenêtre créée à l'essai {attempt}"));
+    }
     if let Some(icon) = crate::icon::window_icon(app) {
         let _ = win.set_icon(icon);
     }
@@ -295,6 +300,22 @@ fn create(app: &AppHandle) {
         std::thread::sleep(Duration::from_millis(2500));
         if state(&app).is_some_and(|s| s.window.generation.load(Ordering::SeqCst) == generation) {
             reveal(&app);
+        }
+    });
+}
+
+/// WebView2 refuse d'ouvrir un moteur web tant que le précédent, lancé avec d'autres options, n'a pas fini de s'arrêter :
+/// cela dure quelques secondes, juste après une mise à jour de PrimaPorts. On réessaie, sauf si l'utilisateur l'a déjà fait.
+fn retry(app: &AppHandle, attempt: u32, error: &str) {
+    if attempt == 1 || attempt >= ATTEMPTS {
+        log::write(&format!("fenêtre impossible à créer (WebView2 ?), essai {attempt} : {error}"));
+    }
+    let Some(s) = state(app).filter(|_| attempt < ATTEMPTS) else { return };
+    let (app, generation) = (app.clone(), s.window.generation.load(Ordering::SeqCst));
+    std::thread::spawn(move || {
+        std::thread::sleep(Duration::from_secs(1));
+        if get(&app).is_none() && state(&app).is_some_and(|s| s.window.generation.load(Ordering::SeqCst) == generation) {
+            create(&app, attempt + 1);
         }
     });
 }
