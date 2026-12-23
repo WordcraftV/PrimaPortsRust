@@ -1,7 +1,8 @@
 <#
   Vérifie la version portable telle qu'un utilisateur la télécharge (intégration continue, sous Windows).
   1. Premier lancement : journal technique anonyme, notifications déclarées.
-  2. Faux fichiers système posés à côté du programme, comme dans un dossier Téléchargements piégé : aucun ne doit être chargé.
+  2. Faux fichiers système posés à côté du programme, comme dans un dossier Téléchargements piégé : aucun ne doit être
+     chargé, et la fenêtre s'ouvre normalement.
     pwsh tools/check-portable.ps1 -Exe PrimaPorts-1.7.1-portable.exe
 #>
 param([Parameter(Mandatory)][string]$Exe)
@@ -11,16 +12,17 @@ $Exe = (Resolve-Path $Exe).Path
 $system = "$env:SystemRoot\System32"; $data = "$env:APPDATA\PrimaPorts"
 function Stop-App { Get-Process PrimaPorts* -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue; Start-Sleep 3 }
 
-# Lance PrimaPorts, attend sa première collecte et donne les bibliothèques chargées (lanceur et application)
+# Lance PrimaPorts, attend sa première collecte et l'interface : une fois ses données reçues, elle fait enregistrer ses
+# couleurs dans window.json. Donne les bibliothèques chargées (lanceur et application).
 function Get-Loaded([string]$Path) {
     Stop-App
     Remove-Item $data -Recurse -Force -ErrorAction SilentlyContinue
     Start-Process $Path -WorkingDirectory (Split-Path $Path)
-    $log = "$data\diagnostic.log"
-    for ($i = 0; $i -lt 90 -and -not ((Test-Path $log) -and (Select-String -Path $log -Pattern 'collecte :' -Quiet)); $i++) { Start-Sleep 1 }
+    $log = "$data\diagnostic.log"; $layout = "$data\window.json"
+    function Test-Text([string]$File, [string]$Pattern) { [bool]((Get-Content $File -Raw -Encoding utf8 -ErrorAction SilentlyContinue) -match $Pattern) }
+    for ($i = 0; $i -lt 90 -and -not ((Test-Text $log 'collecte :') -and (Test-Text $layout '"bg":"#')); $i++) { Start-Sleep 1 }
     if (-not (Test-Path $log)) { throw 'PrimaPorts ne démarre pas' }
-    $text = Get-Content $log -Encoding utf8
-    if (-not ($text -match 'collecte :')) { $text; throw 'Aucune collecte au journal' }
+    if ($i -eq 90) { Get-Content $log -Encoding utf8 | Out-Host; throw $(if (Test-Text $log 'collecte :') { "L'interface ne se charge pas" } else { 'Aucune collecte au journal' }) }
     foreach ($q in Get-Process PrimaPorts*) { try { $q.Modules.FileName } catch { "illisible : $($q.ProcessName)" } }
 }
 $first = @(Get-Loaded $Exe)
@@ -39,4 +41,4 @@ $copy = Join-Path $trap (Split-Path $Exe -Leaf); Copy-Item $Exe $copy
 $loaded = @(Get-Loaded $copy | Where-Object { $_ -like "$trap\*.dll" })
 Stop-App
 if ($loaded) { throw "Faux fichiers chargés par PrimaPorts : $($loaded -join ', ')" }
-"PrimaPorts : les $($names.Count) faux fichiers sont ignorés"
+"PrimaPorts : les $($names.Count) faux fichiers sont ignorés, et la fenêtre s'ouvre"
