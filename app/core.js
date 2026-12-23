@@ -121,7 +121,7 @@ class Core extends EventEmitter {
     this.watch = new Alerts.Watch();
     this.hidden = new Set();    // conseils passagers masqués : jusqu'à la fin de l'épisode, jamais enregistrés
     this.historySaved = 0;      // dernière écriture du journal
-    this.leaving = [];          // disque que l'utilisateur vient d'éjecter : il le sait, son départ n'est pas notifié
+    this.leaving = [];          // disques que l'utilisateur vient d'éjecter : il le sait, leur départ n'est pas notifié
   }
 
   // ---------------------------------------------------------------- fichiers (écriture atomique)
@@ -654,7 +654,7 @@ class Core extends EventEmitter {
     // Le disque disparaît : on n'attend pas l'événement Windows pour mettre l'affichage à jour
     this.log.write(`éjection : code ${Number(r.code)}, refus ${Number(r.veto) || 0}`);
     if (r.code === 0) {
-      this.leaving = (this.snapshot?.devices || []).filter(x => x.eject === d.eject).map(x => x.id);
+      this.leaving.push(...(this.snapshot?.devices || []).filter(x => x.eject === d.eject).map(x => x.id));   // une autre éjection attend peut-être la même collecte
       this.#later(() => this.refresh().catch(() => {}), 600);
     }
     return { ok: r.code === 0, code: Number(r.code), veto: Number(r.veto) || 0, vetoName: String(r.vetoName || '') };

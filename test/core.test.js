@@ -349,7 +349,11 @@ test('disque éjecté à la demande : une entrée par appareil USB, et pas de se
   assert.deepEqual(r.events.map(e => [e.id, e.quiet]), [['CARTE1', true], ['CARTE2', true]]);
   assert.equal(core.history.length, 2, 'l’activité, elle, le note');
   assert.ok((await step(snap(all()))).events.every(e => !e.quiet), 'rebranchés');
-  assert.ok((await step(snap([]))).events.every(e => !e.quiet), 'puis arrachés : cette fois, c’est à signaler');
+  await core.eject('CARTE1');
+  await core.eject('CLE');
+  assert.deepEqual((await step(snap(all().slice(3)))).events.map(e => e.quiet), [true, true, true], 'éjectés coup sur coup : aucun n’est annoncé « débranché »');
+  await step(snap(all()));
+  assert.ok((await step(snap([]))).events.every(e => !e.quiet), 'arrachés : cette fois, c’est à signaler');
   assert.deepEqual(core.drives(), []);
   core.stop();
 });

@@ -1,5 +1,9 @@
 # Journal des changements
 
+## 1.8.1 — Éjection
+
+- **Deux disques éjectés coup sur coup** : le premier n'est plus annoncé « débranché » juste après le message qui dit que vous pouvez le retirer.
+
 ## 1.8.0 — Batterie, faux contacts et claviers inconnus
 
 - **Santé de la batterie** : le panneau Alimentation affiche ce qu'il reste de sa capacité d'origine (« 87 % · bonne ») et ses cycles de charge, quand la batterie les donne.

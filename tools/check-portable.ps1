@@ -4,7 +4,7 @@
   2. Faux fichiers système posés à côté du programme, comme dans un dossier Téléchargements piégé : aucun ne doit être
      chargé, et la fenêtre s'ouvre normalement.
   3. Hors ligne : pendant un premier lancement, le moteur web ne contacte aucun serveur et n'en cherche aucun.
-    pwsh tools/check-portable.ps1 -Exe PrimaPorts-1.8.0-portable.exe
+    pwsh tools/check-portable.ps1 -Exe PrimaPorts-1.8.1-portable.exe
 #>
 param([Parameter(Mandatory)][string]$Exe)
 if (-not $env:CI) { throw 'Contrôle réservé à la CI : il efface les données de PrimaPorts de ce PC.' }
