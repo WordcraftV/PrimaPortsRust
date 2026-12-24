@@ -8,6 +8,8 @@
 
 **Français** · [English](README.en.md)
 
+Basé sur [PrimaPorts](https://github.com/SkyFrostYT/PrimaPorts), de [SkyFrostYT](https://github.com/SkyFrostYT)
+
 [![Dernière version](https://img.shields.io/github/v/release/WordcraftV/PrimaPortsRust?label=version&color=16a35a)](https://github.com/WordcraftV/PrimaPortsRust/releases/latest)
 ![Windows 10 / 11](https://img.shields.io/badge/Windows-10%20%2F%2011-0078D4)
 [![Téléchargements](https://img.shields.io/github/downloads/WordcraftV/PrimaPortsRust/total?label=t%C3%A9l%C3%A9chargements&color=444852)](https://github.com/WordcraftV/PrimaPortsRust/releases)
