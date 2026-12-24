@@ -14,7 +14,7 @@
   Toutes les étapes sont menées, même si l'une d'elles échoue ; le contrôle échoue à la fin.
     pwsh tools/check-portable.ps1 -Exe RustPorts-2.6.0-portable.exe -Setup RustPorts-Setup-2.6.0.exe -Control rustports-collect.exe
 #>
-param([Parameter(Mandatory)][string]$Exe, [Parameter(Mandatory)][string]$Setup, [Parameter(Mandatory)][string]$Control, [string]$Previous)
+param([Parameter(Mandatory)][string]$Exe, [Parameter(Mandatory)][string]$Setup, [Parameter(Mandatory)][string]$Control, [string[]]$Previous)
 if (-not $env:CI) { throw 'Contrôle réservé à la CI : il efface les données de RustPorts de ce PC.' }
 $ErrorActionPreference = 'Stop'
 $Exe = (Resolve-Path $Exe).Path; $Setup = (Resolve-Path $Setup).Path; $Control = (Resolve-Path $Control).Path
@@ -271,18 +271,21 @@ Test-Step 'Ancien nom : PrimaPorts 2.x encore ouvert' {
     Remove-ItemProperty $run RustPorts, PrimaPorts -ErrorAction SilentlyContinue
     if ($values.PrimaPorts -or $values.RustPorts -ne "`"$Exe`" --hidden") { throw "démarrage avec Windows : « $($values.PrimaPorts) », « $($values.RustPorts) »" }
 }
-Test-Step 'Mise à jour depuis la version précédente' {
-    if (-not $Previous) { return 'aucune à essayer' }
-    Clear-Data
-    $data, $look = if ((Split-Path $Previous -Leaf) -like 'PrimaPorts*') { $former, $formerWeb } else { $new, $web }
-    [void](Get-Loaded (Resolve-Path $Previous).Path $data)
-    Stop-App -Now
-    Set-Mark $data $look
-    $left = @(Get-WebView).Count
-    [void](Get-Loaded $Exe)
-    Test-Mark
-    $log = @(Get-Content "$new\diagnostic.log" -Encoding utf8 -Tail 8 | Where-Object { $_ -match "fenêtre .*essai|PrimaPorts" } | ForEach-Object { $_ -replace '^\S+ ' })
-    "$(Split-Path $Previous -Leaf), $left processus du moteur web encore là$(if ($log) { " ; $($log -join ' ; ')" })"
+if (-not $Previous) { 'Aucune version précédente à essayer' }
+foreach ($before in $Previous) {
+    Test-Step "Mise à jour depuis $(Split-Path $before -Leaf)" {
+        Clear-Data
+        $data, $look = if ((Split-Path $before -Leaf) -like 'PrimaPorts*') { $former, $formerWeb } else { $new, $web }
+        [void](Get-Loaded (Resolve-Path $before).Path $data)
+        Stop-App -Now
+        Set-Mark $data $look
+        Remove-Item "$data\window.json"   # repris avec le reste, il ferait croire que la nouvelle version a déjà affiché l'interface
+        $left = @(Get-WebView).Count
+        [void](Get-Loaded $Exe)
+        Test-Mark
+        $log = @(Get-Content "$new\diagnostic.log" -Encoding utf8 -Tail 8 | Where-Object { $_ -match "fenêtre .*essai|PrimaPorts" } | ForEach-Object { $_ -replace '^\S+ ' })
+        "$left processus du moteur web encore là$(if ($log) { " ; $($log -join ' ; ')" })"
+    }
 }
 Stop-App
 if ($failed) { throw "En échec : $($failed -join ' ; ')" }

@@ -121,12 +121,15 @@ jobs:
         run: |
           gh run download $env:GITHUB_RUN_ID --name RustPorts-windows --dir out --repo $env:GITHUB_REPOSITORY
           gh run download $env:GITHUB_RUN_ID --name interne-temoin-ci --dir temoin --repo $env:GITHUB_REPOSITORY
-          # Dernière version construite sans erreur sur cette branche, pour essayer la mise à jour (gardée 90 jours par GitHub)
+          # Versions précédentes, pour essayer la mise à jour : la dernière construite sans erreur sur cette branche, et la
+          # dernière à s'être appelée PrimaPorts (2.5.1). GitHub les garde 90 jours ; ensuite, l'essai est sauté.
           $last = gh run list --workflow ci.yml --branch $env:GITHUB_REF_NAME --status success --limit 1 --json databaseId --jq '.[].databaseId' --repo $env:GITHUB_REPOSITORY
-          if ($last) { gh run download $last --pattern '*-windows' --dir avant --repo $env:GITHUB_REPOSITORY }
+          foreach ($run in @($last, '51405055247') | Where-Object { $_ } | Select-Object -Unique) {
+            gh run download $run --pattern '*-windows' --dir "avant/$run" --repo $env:GITHUB_REPOSITORY
+          }
           $global:LASTEXITCODE = 0
       - name: Premier lancement, faux fichiers système, hors ligne, ancien nom, mise à jour
         shell: pwsh
         run: |
-          $before = Get-ChildItem avant -Recurse -Filter *portable.exe -ErrorAction SilentlyContinue
-          ./tools/check-portable.ps1 -Exe (Get-ChildItem out/*portable.exe).FullName -Setup (Get-ChildItem out/*Setup*.exe).FullName -Control temoin/rustports-collect.exe -Previous $before.FullName
+          $before = if (Test-Path avant) { (Get-ChildItem avant -Recurse -Filter *portable.exe).FullName }
+          ./tools/check-portable.ps1 -Exe (Get-ChildItem out/*portable.exe).FullName -Setup (Get-ChildItem out/*Setup*.exe).FullName -Control temoin/rustports-collect.exe -Previous $before
