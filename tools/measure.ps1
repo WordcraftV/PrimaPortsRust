@@ -1,9 +1,9 @@
 <#
-  Mesure la consommation réelle d'une version de PrimaPorts : mémoire de tous ses processus (moteur web,
+  Mesure la consommation réelle d'une version de RustPorts : mémoire de tous ses processus (moteur web,
   PowerShell… compris) et temps processeur, fenêtre cachée puis fenêtre ouverte.
-    pwsh tools/measure.ps1 -Exe target/release/PrimaPorts.exe
+    pwsh tools/measure.ps1 -Exe target/release/RustPorts.exe
 #>
-param([Parameter(Mandatory)][string]$Exe, [string]$Label = 'PrimaPorts', [int]$Settle = 15, [int]$Idle = 30)
+param([Parameter(Mandatory)][string]$Exe, [string]$Label = 'RustPorts', [int]$Settle = 15, [int]$Idle = 30)
 $ErrorActionPreference = 'Stop'
 
 # Processus lancés par l'application (WebView2, PowerShell…), récursivement

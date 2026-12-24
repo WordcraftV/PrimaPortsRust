@@ -1,4 +1,4 @@
-//! Journal de diagnostic : ce que fait PrimaPorts et ce qui a échoué, pour comprendre un problème après coup.
+//! Journal de diagnostic : ce que fait RustPorts et ce qui a échoué, pour comprendre un problème après coup.
 //! Aucun nom d'appareil, de réseau ni d'utilisateur : seulement des nombres, des durées et des erreurs.
 //! Il reste sur le PC ; l'utilisateur l'enregistre lui-même depuis le menu « … ».
 use crate::model::now_iso;
@@ -141,7 +141,7 @@ mod tests {
     // Un seul test : le journal est unique pour tout le programme
     #[test]
     fn journal_de_diagnostic() {
-        let dir = std::env::temp_dir().join(format!("primaports-log-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("rustports-log-{}", std::process::id()));
         let _ = fs::remove_dir_all(&dir);
         assert!(start(&dir), "première session : rien d'anormal");
         write("collecte\n: 3 appareils");

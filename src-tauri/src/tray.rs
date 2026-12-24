@@ -44,7 +44,7 @@ pub fn create(app: &AppHandle) -> tauri::Result<()> {
     crate::icon::load(app);
     TrayIconBuilder::with_id(ID)
         .icon(crate::icon::tray_icon(app))
-        .tooltip("PrimaPorts")
+        .tooltip(rustports_core::PRODUCT)
         .menu(&menu(app)?)
         .show_menu_on_left_click(false)
         .on_tray_icon_event(|tray, event| {
@@ -113,7 +113,7 @@ pub fn update(app: &AppHandle, count: usize) {
     update_tooltip(app, count);
 }
 
-/// Infobulle « PrimaPorts — 3 ports actifs », mise à jour seulement quand le nombre change
+/// Infobulle « RustPorts — 3 ports actifs », mise à jour seulement quand le nombre change
 fn update_tooltip(app: &AppHandle, n: usize) {
     if LAST_COUNT.swap(n, Ordering::SeqCst) == n {
         return;

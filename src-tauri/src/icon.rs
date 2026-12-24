@@ -85,7 +85,7 @@ pub fn set(app: &AppHandle, pngs: Option<Pngs>) -> Result<(), String> {
     if let Some(f) = file(app) {
         match &pngs {
             Some(p) => {
-                let _ = primaports_core::engine::write_atomic(&f, serde_json::to_string(p).unwrap_or_default().as_bytes());
+                let _ = rustports_core::engine::write_atomic(&f, serde_json::to_string(p).unwrap_or_default().as_bytes());
             }
             None => {
                 let _ = std::fs::remove_file(f);
@@ -108,7 +108,7 @@ pub fn set(app: &AppHandle, pngs: Option<Pngs>) -> Result<(), String> {
 mod tests {
     #[test]
     fn base64() {
-        assert_eq!(super::base64("UHJpbWFQb3J0cw==").unwrap(), b"PrimaPorts");
+        assert_eq!(super::base64("UHJpbWFQb3J0cw==").unwrap(), b"RustPorts");
         assert_eq!(super::base64("YWI=").unwrap(), b"ab");
         assert!(super::base64("@@@@").is_none());
     }

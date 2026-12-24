@@ -10,7 +10,7 @@ const { pathToFileURL } = require('url');
 const { chromium } = require('playwright-core');
 
 const UI = path.join(__dirname, '..', 'ui');
-const TAURI = fs.existsSync(path.join(UI, 'bridge.js'));
+const TAURI = fs.existsSync(path.join(UI, 'bridge.js')), PRODUCT = TAURI ? 'RustPorts' : 'PrimaPorts';
 let browser;
 test.before(async () => {
   const exe = process.env.PRIMAPORTS_BROWSER;
@@ -155,8 +155,8 @@ test('fichier de diagnostic : journal technique et état du PC, sans rien de per
   await page.locator('[data-diagnostic]').click();
   await page.waitForFunction(() => window.__test.saved.length === 1);
   const { name, content } = await page.evaluate(() => window.__test.saved[0]);
-  assert.match(name, /^primaports-diagnostic-.*\.txt$/);
-  assert.match(content, /Diagnostic de PrimaPorts 9\.9\.9/);
+  assert.match(name, new RegExp(`^${PRODUCT.toLowerCase()}-diagnostic-.*\\.txt$`));
+  assert.match(content, new RegExp(`Diagnostic de ${PRODUCT} 9\\.9\\.9`));
   assert.match(content, /démarrage/);
   assert.match(content, /"nativeW": 2560/);
   assert.ok(!/jean/i.test(content));

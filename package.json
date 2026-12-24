@@ -1,9 +1,9 @@
 {
-  "name": "primaports",
-  "productName": "PrimaPorts",
-  "version": "2.5.1",
+  "name": "rustports",
+  "productName": "RustPorts",
+  "version": "2.6.0",
   "description": "Les ports actifs de votre PC, en temps réel / Your PC's active ports, in real time.",
-  "author": "PrimaPorts",
+  "author": "RustPorts",
   "license": "UNLICENSED",
   "private": true,
   "scripts": {

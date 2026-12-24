@@ -34,16 +34,16 @@ jobs:
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
-          cargo build --release -p primaports-core --bin primaports-collect
-          $s = (& target/release/primaports-collect.exe) -join "`n" | ConvertFrom-Json
+          cargo build --release -p rustports-core --bin rustports-collect
+          $s = (& target/release/rustports-collect.exe) -join "`n" | ConvertFrom-Json
           if (-not $s.computer.name) { throw 'Collecte vide' }
           "PC : $($s.computer.model) · $(@($s.devices).Count) appareil(s) · $(@($s.ports).Count) prise(s)"
-          & target/release/primaports-collect.exe --bench 30
-      # Programme sans la protection de PrimaPorts : il sert de témoin au contrôle de la version portable
+          & target/release/rustports-collect.exe --bench 30
+      # Programme sans la protection de RustPorts : il sert de témoin au contrôle de la version portable
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: interne-temoin-ci
-          path: target/release/primaports-collect.exe
+          path: target/release/rustports-collect.exe
           retention-days: 1
           if-no-files-found: error
       - name: Comparaison avec l'ancien collecteur PowerShell
@@ -90,15 +90,15 @@ jobs:
           $ErrorActionPreference = 'Stop'
           $v = node -p "require('./package.json').version"
           New-Item -ItemType Directory -Force out | Out-Null
-          Copy-Item (Get-ChildItem target/release/bundle/nsis/*.exe | Select-Object -First 1) "out/PrimaPorts-Setup-$v.exe"
-          Copy-Item target/release/PrimaPorts.exe "out/PrimaPorts-$v-portable.exe"
+          Copy-Item (Get-ChildItem target/release/bundle/nsis/*.exe | Select-Object -First 1) "out/RustPorts-Setup-$v.exe"
+          Copy-Item target/release/RustPorts.exe "out/RustPorts-$v-portable.exe"
           Get-ChildItem out | ForEach-Object { '{0} : {1:N1} Mo' -f $_.Name, ($_.Length / 1MB) }
       - name: Consommation mesurée (mémoire, processeur)
         shell: pwsh
-        run: ./tools/measure.ps1 -Exe target/release/PrimaPorts.exe
+        run: ./tools/measure.ps1 -Exe target/release/RustPorts.exe
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
-          name: PrimaPorts-windows
+          name: RustPorts-windows
           path: out/*.exe
           if-no-files-found: error
 
@@ -119,14 +119,14 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh run download $env:GITHUB_RUN_ID --name PrimaPorts-windows --dir out --repo $env:GITHUB_REPOSITORY
+          gh run download $env:GITHUB_RUN_ID --name RustPorts-windows --dir out --repo $env:GITHUB_REPOSITORY
           gh run download $env:GITHUB_RUN_ID --name interne-temoin-ci --dir temoin --repo $env:GITHUB_REPOSITORY
           # Dernière version construite sans erreur sur cette branche, pour essayer la mise à jour (gardée 90 jours par GitHub)
           $last = gh run list --workflow ci.yml --branch $env:GITHUB_REF_NAME --status success --limit 1 --json databaseId --jq '.[].databaseId' --repo $env:GITHUB_REPOSITORY
-          if ($last) { gh run download $last --name PrimaPorts-windows --dir avant --repo $env:GITHUB_REPOSITORY }
+          if ($last) { gh run download $last --pattern '*-windows' --dir avant --repo $env:GITHUB_REPOSITORY }
           $global:LASTEXITCODE = 0
-      - name: Premier lancement, faux fichiers système, hors ligne, mise à jour
+      - name: Premier lancement, faux fichiers système, hors ligne, ancien nom, mise à jour
         shell: pwsh
         run: |
-          $before = Get-ChildItem avant/*portable.exe -ErrorAction SilentlyContinue
-          ./tools/check-portable.ps1 -Exe (Get-ChildItem out/*portable.exe).FullName -Setup (Get-ChildItem out/*Setup*.exe).FullName -Control temoin/primaports-collect.exe -Previous $before.FullName
+          $before = Get-ChildItem avant -Recurse -Filter *portable.exe -ErrorAction SilentlyContinue
+          ./tools/check-portable.ps1 -Exe (Get-ChildItem out/*portable.exe).FullName -Setup (Get-ChildItem out/*Setup*.exe).FullName -Control temoin/rustports-collect.exe -Previous $before.FullName

@@ -1,5 +1,12 @@
 # Journal des changements
 
+## 2.6.0 — PrimaPorts devient RustPorts
+
+- **Nouveau nom** : la version Rust s'appelle maintenant RustPorts. PrimaPorts reste le nom de la version d'origine, construite avec Electron.
+- **Rien à refaire** : au premier lancement, RustPorts reprend de PrimaPorts 2.x les réglages, les surnoms, l'activité, l'apparence, le schéma du PC et le démarrage avec Windows. Si PrimaPorts est encore ouvert, il demande de le quitter d'abord.
+- **Deux applications distinctes** : RustPorts et PrimaPorts 1.x ont chacune leurs dossiers et leurs notifications. Elles peuvent être installées ensemble.
+- PrimaPorts 2.x peut ensuite être désinstallé, ou son fichier supprimé pour la version portable.
+
 ## 2.5.1 — Hors ligne pour de bon
 
 - **Hors ligne, moteur web compris** : WebView2, le composant de Windows qui affiche la fenêtre, contactait Microsoft de lui-même (réglages d'Edge, mises à jour de ses composants), avec un identifiant fixe et la version de Windows. Il ne trouve plus aucun serveur, et un contrôle automatique le vérifie à chaque version. Windows continue de tenir WebView2 à jour de son côté.

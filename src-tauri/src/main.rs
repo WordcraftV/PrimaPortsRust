@@ -1,4 +1,4 @@
-//! PrimaPorts — application de bureau (Tauri 2 + cœur Rust).
+//! RustPorts — application de bureau (Tauri 2 + cœur Rust).
 //!
 //! Pour consommer le moins possible :
 //! - aucun PowerShell, aucune requête WMI : la collecte appelle directement Windows (quelques dizaines de ms) ;
@@ -14,9 +14,9 @@ mod tray;
 mod window;
 mod worker;
 
-use primaports_core::engine::Engine;
-use primaports_core::log;
-use primaports_core::text::{Lang, Text};
+use rustports_core::engine::Engine;
+use rustports_core::log;
+use rustports_core::text::{Lang, Text};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use tauri::{Manager, RunEvent};
@@ -46,11 +46,12 @@ pub type SharedState = Arc<Shared>;
 fn main() {
     os::system_libraries_only(); // avant tout le reste
     let start_hidden = std::env::args().any(|a| a == "--hidden");
-    let dir = os::data_dir();
+    let context = tauri::generate_context!();
+    let Some((dir, note)) = os::data_dir(&context.config().identifier, start_hidden) else { return };
     let clean = log::start(&dir);
 
     tauri::Builder::default()
-        // Une seule instance : relancer PrimaPorts affiche la fenêtre existante
+        // Une seule instance : relancer RustPorts affiche la fenêtre existante
         .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| window::show(app)))
         .plugin(tauri_plugin_notification::init())
         .plugin(tauri_plugin_global_shortcut::Builder::new().build())
@@ -60,9 +61,12 @@ fn main() {
             if !clean {
                 log::write("la session précédente ne s'est pas terminée normalement (plantage, processus arrêté ou extinction de Windows)");
             }
+            if let Some(n) = note {
+                log::write(n);
+            }
             os::register_notifications(&app.config().identifier);
             let engine = Engine::open(&dir);
-            primaports_core::collect::system::allow_wifi_details(engine.settings.wifi_details);
+            rustports_core::collect::system::allow_wifi_details(engine.settings.wifi_details);
             let shared = Arc::new(Shared {
                 engine: Mutex::new(engine),
                 text: Mutex::new(Text::new(Lang::En)),
@@ -105,8 +109,8 @@ fn main() {
             commands::set_zoom,
             commands::diagnostic_log,
         ])
-        .build(tauri::generate_context!())
-        .expect("PrimaPorts n'a pas pu démarrer")
+        .build(context)
+        .expect("RustPorts n'a pas pu démarrer")
         .run(|app, event| {
             if let RunEvent::Exit = event {
                 if let Some(s) = app.try_state::<SharedState>() {
@@ -114,7 +118,7 @@ fn main() {
                 }
                 log::stop();
             }
-            // Toutes les fenêtres fermées (ou détruites pour libérer la mémoire) : PrimaPorts reste près de l'horloge
+            // Toutes les fenêtres fermées (ou détruites pour libérer la mémoire) : RustPorts reste près de l'horloge
             if let RunEvent::ExitRequested { api, code, .. } = event {
                 let quitting = app.try_state::<SharedState>().is_some_and(|s| s.quitting.load(Ordering::SeqCst));
                 if code.is_none() && !quitting {

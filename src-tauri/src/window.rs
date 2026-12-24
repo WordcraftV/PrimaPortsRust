@@ -1,8 +1,8 @@
 //! Fenêtre principale : créée à la demande, cachée à la fermeture puis détruite au bout de 30 s pour libérer
 //! le moteur web. Taille, position, zoom et couleurs mémorisés comme dans la version 1.x (`window.json`).
 use crate::{worker, SharedState};
-use primaports_core::engine::write_atomic;
-use primaports_core::log;
+use rustports_core::engine::write_atomic;
+use rustports_core::log;
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
@@ -237,7 +237,7 @@ fn create(app: &AppHandle, attempt: u32) {
     s.window.layout.lock().unwrap().zoom = Some(zoom);
     let (bg, _) = s.window.colors();
     let mut b = WebviewWindowBuilder::new(app, LABEL, WebviewUrl::App("index.html".into()))
-        .title("PrimaPorts")
+        .title(rustports_core::PRODUCT)
         .inner_size(w, h)
         .min_inner_size(420.0, 480.0)
         .decorations(false)

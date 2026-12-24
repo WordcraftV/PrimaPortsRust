@@ -6,7 +6,7 @@ use crate::model::{Advice, Device, Link, Snapshot};
 use serde_json::json;
 use std::collections::BTreeMap;
 
-/// Ce que PrimaPorts retient d'une collecte à l'autre :
+/// Ce que RustPorts retient d'une collecte à l'autre :
 /// - la prise USB‑C au bout de chaque sortie vidéo du PC (apprise sur un indice sûr, ou indiquée par l'utilisateur).
 ///   Une sortie (carte graphique + connecteur) mène toujours à la même prise : tout écran qui y passe est sur cette prise ;
 /// - la consommation mesurée de chaque modèle d'écran.

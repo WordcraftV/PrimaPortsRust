@@ -1,4 +1,4 @@
-// PrimaPorts — passerelle entre l'interface et le programme Rust (Tauri).
+// RustPorts — passerelle entre l'interface et le programme Rust (Tauri).
 // Expose la même API `window.primaports` que la version Electron : le reste de l'interface ne change pas.
 (function () {
   'use strict';

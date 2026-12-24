@@ -1,4 +1,4 @@
-// PrimaPorts — exports anonymes : retire d'un instantané ce qui identifie le PC ou son propriétaire.
+// RustPorts — exports anonymes : retire d'un instantané ce qui identifie le PC ou son propriétaire.
 // Partagé par l'interface (window.Privacy) et les tests (require).
 (function (root, factory) {
   if (typeof module === 'object' && module.exports) module.exports = factory();

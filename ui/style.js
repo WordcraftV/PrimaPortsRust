@@ -1,4 +1,4 @@
-// PrimaPorts — personnalisation de l'apparence : styles prêts à l'emploi, couleurs, ambiances, packs
+// RustPorts — personnalisation de l'apparence : styles prêts à l'emploi, couleurs, ambiances, packs
 // d'icônes et de logos, forme. Données pures et validation ; l'application au document est faite par app.js.
 // Partagé par l'interface (window.Style) et les tests (require).
 (function (root, factory) {

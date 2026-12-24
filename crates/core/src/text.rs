@@ -5,14 +5,19 @@ use crate::model::{Advice, Device, Port, Snapshot};
 
 /// (clé, français, anglais)
 pub const STRINGS: &[(&str, &str, &str)] = &[
-    ("tray.open", "Ouvrir PrimaPorts", "Open PrimaPorts"),
+    ("tray.open", "Ouvrir {product}", "Open {product}"),
     ("tray.refresh", "Réanalyser", "Rescan"),
     ("tray.login", "Lancer au démarrage de Windows", "Start with Windows"),
     ("tray.quit", "Quitter", "Quit"),
-    ("tray.tooltip", "PrimaPorts — {n} port actif", "PrimaPorts — {n} active port"),
-    ("tray.tooltipMany", "PrimaPorts — {n} ports actifs", "PrimaPorts — {n} active ports"),
-    ("notif.stillRunning", "PrimaPorts reste actif", "PrimaPorts is still running"),
+    ("tray.tooltip", "{product} — {n} port actif", "{product} — {n} active port"),
+    ("tray.tooltipMany", "{product} — {n} ports actifs", "{product} — {n} active ports"),
+    ("notif.stillRunning", "{product} reste actif", "{product} is still running"),
     ("notif.stillRunningBody", "Il continue de surveiller vos ports depuis la zone de notification.", "It keeps watching your ports from the notification area."),
+    (
+        "start.former",
+        "PrimaPorts est encore ouvert. Quittez‑le : clic droit sur son icône près de l’horloge, puis « Quitter ». Cliquez ensuite sur OK : {product} reprendra vos réglages, votre activité et votre schéma du PC.",
+        "PrimaPorts is still open. Quit it: right-click its icon next to the clock, then “Quit”. Then click OK: {product} will take over your settings, your activity and your PC map.",
+    ),
     ("ev.added", "Branché", "Plugged in"),
     ("ev.removed", "Débranché", "Unplugged"),
     ("name.charger", "Chargeur secteur", "AC charger"),
@@ -99,14 +104,14 @@ impl Text {
         Text { lang }
     }
 
-    /// Texte d'une clé, avec ses paramètres `{nom}` remplacés
+    /// Texte d'une clé, avec ses paramètres `{nom}` remplacés ; `{product}` est le nom de l'application
     pub fn t(&self, key: &str, params: &[(&str, String)]) -> String {
         let s = STRINGS
             .iter()
             .find(|(k, _, _)| *k == key)
             .map(|(_, fr, en)| if self.lang == Lang::Fr { *fr } else { *en })
             .unwrap_or(key);
-        let mut out = s.to_string();
+        let mut out = s.replace("{product}", crate::PRODUCT);
         for (k, v) in params {
             out = out.replace(&format!("{{{k}}}"), v);
         }

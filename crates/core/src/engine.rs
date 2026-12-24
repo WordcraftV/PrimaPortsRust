@@ -8,6 +8,7 @@ use serde_json::{json, Map, Value};
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::time::{Duration, Instant};
 
 const WEEK_MS: i64 = 7 * 24 * 3600 * 1000;
 /// Une mesure de consommation retenue toutes les 2 minutes au plus
@@ -205,6 +206,31 @@ pub fn adopt_data(old: &Path, new: &Path) -> std::io::Result<bool> {
     }
     fs::rename(&tmp, new)?;
     Ok(true)
+}
+
+/// Dossier de cette version sous son ancien nom : il devient le nôtre, avec tout son contenu et sa date de création, dont
+/// `forget_adopted` a besoin. Si un programme le retient, ses fichiers sont copiés.
+pub fn rename_data(former: &Path, ours: &Path) -> std::io::Result<bool> {
+    if ours.exists() || !former.is_dir() {
+        return Ok(false);
+    }
+    fs::rename(former, ours).map(|_| true).or_else(|_| adopt_data(former, ours))
+}
+
+/// Renomme un dossier que son ancien propriétaire finit peut-être de lâcher : le moteur web met quelques secondes à
+/// s'arrêter. Faux si le dossier est encore retenu après `patience` ; rien n'est alors perdu, il reste où il est.
+pub fn move_dir(from: &Path, to: &Path, patience: Duration) -> bool {
+    let start = Instant::now();
+    while from.is_dir() && !to.exists() {
+        if fs::rename(from, to).is_ok() {
+            break;
+        }
+        if start.elapsed() >= patience {
+            return false;
+        }
+        std::thread::sleep(Duration::from_millis(250));
+    }
+    true
 }
 
 /// Activité effacée par l'utilisateur : la part reprise de l'ancien dossier (`until` : moment de la reprise, en ms) y est
@@ -408,7 +434,7 @@ impl Engine {
         }
     }
 
-    /// L'utilisateur indique où passe une sortie vidéo (`None` : laisser PrimaPorts deviner).
+    /// L'utilisateur indique où passe une sortie vidéo (`None` : laisser RustPorts deviner).
     /// Prise d'effet à la collecte suivante.
     pub fn set_output(&mut self, key: &str, to: Option<&str>) -> Result<Value, &'static str> {
         if !valid_output(key) || to.is_some_and(|t| !valid_target(t)) {
@@ -737,7 +763,7 @@ mod tests {
     use crate::model::{Device, Power};
 
     fn tmpdir() -> PathBuf {
-        let d = std::env::temp_dir().join(format!("primaports-test-{}-{}", std::process::id(), now_ms() ^ rand_suffix()));
+        let d = std::env::temp_dir().join(format!("rustports-test-{}-{}", std::process::id(), now_ms() ^ rand_suffix()));
         fs::create_dir_all(&d).unwrap();
         d
     }
@@ -799,7 +825,7 @@ mod tests {
     #[test]
     fn dossier_de_donnees_repris_une_seule_fois() {
         let base = tmpdir();
-        let (old, new) = (base.join("PrimaPorts"), base.join("PrimaPorts 2"));
+        let (old, new) = (base.join("PrimaPorts"), base.join("RustPorts"));
         let _ = fs::remove_dir_all(&base);
         assert!(!adopt_data(&old, &new).unwrap(), "rien à reprendre");
         Engine::open(&old).set_name("A", "Disque photos").unwrap();
@@ -814,9 +840,35 @@ mod tests {
     }
 
     #[test]
+    fn dossier_de_l_ancien_nom_devient_le_notre() {
+        let base = tmpdir();
+        let (former, ours) = (base.join("PrimaPorts 2"), base.join("RustPorts"));
+        let _ = fs::remove_dir_all(&base);
+        assert!(!rename_data(&former, &ours).unwrap(), "rien à reprendre");
+        Engine::open(&former).set_name("A", "Disque photos").unwrap();
+        fs::write(former.join("diagnostic.log"), "journal").unwrap();
+        assert!(rename_data(&former, &ours).unwrap());
+        assert_eq!(Engine::open(&ours).settings.names["A"], "Disque photos");
+        assert!(!former.exists() && ours.join("diagnostic.log").exists(), "déplacé, pas copié : aucun double ne reste");
+        // L'ancienne version, relancée, recrée son dossier : le nôtre n'est pas écrasé
+        Engine::open(&former).set_name("A", "Autre").unwrap();
+        assert!(!rename_data(&former, &ours).unwrap());
+        assert_eq!(Engine::open(&ours).settings.names["A"], "Disque photos");
+
+        // Apparence et schéma, rangés par le moteur web
+        let (from, to) = (base.join("ancien"), base.join("nouveau"));
+        assert!(move_dir(&from, &to, Duration::ZERO), "rien à déplacer");
+        fs::create_dir_all(from.join("EBWebView")).unwrap();
+        assert!(move_dir(&from, &to, Duration::ZERO));
+        assert!(!from.exists() && to.join("EBWebView").is_dir());
+        fs::create_dir_all(&from).unwrap();
+        assert!(move_dir(&from, &to, Duration::ZERO) && from.exists(), "destination déjà là : on n'y touche pas");
+    }
+
+    #[test]
     fn effacer_l_activite_efface_aussi_la_copie_d_origine() {
         let base = tmpdir();
-        let (old, new) = (base.join("PrimaPorts"), base.join("PrimaPorts 2"));
+        let (old, new) = (base.join("PrimaPorts"), base.join("RustPorts"));
         fs::create_dir_all(&old).unwrap();
         let file = old.join("history.json");
         // Dates du format de la version 1.x (heure locale et décalage)
@@ -1040,7 +1092,7 @@ mod tests {
         let mut e = Engine::open(&dir);
         e.apply(with(&[MINE]));
         assert!(e.alerts.is_empty(), "le clavier déjà là au premier lancement est le bon");
-        // Branché pendant que PrimaPorts était fermé : signalé au lancement suivant
+        // Branché pendant que RustPorts était fermé : signalé au lancement suivant
         let mut e = Engine::open(&dir);
         e.apply(with(&[MINE, DUCK]));
         assert_eq!(e.alerts.iter().map(|a| a.key.clone()).collect::<Vec<_>>(), [format!("keyboard:{DUCK}")]);

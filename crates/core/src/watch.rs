@@ -73,7 +73,7 @@ pub fn start(callback: impl Fn(Change) + Send + Sync + 'static) {
     // Prise jack : Windows met à jour l'état des sorties audio dans le registre
     let audio = unsafe { &*ctx }.clone();
     std::thread::Builder::new()
-        .name("primaports-audio".into())
+        .name("rustports-audio".into())
         .stack_size(64 * 1024)
         .spawn(move || watch_registry(r"SOFTWARE\Microsoft\Windows\CurrentVersion\MMDevices\Audio", || audio(Change::Audio)))
         .ok();

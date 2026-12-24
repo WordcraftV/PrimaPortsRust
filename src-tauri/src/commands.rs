@@ -1,8 +1,8 @@
 //! Commandes appelées par l'interface (`window.primaports`, voir `ui/bridge.js`).
 //! Tout ce qui vient de l'interface est validé ici : réglages, noms, fichiers, identifiants à éjecter.
 use crate::{icon, os, tray, window, worker, SharedState};
-use primaports_core::engine::SHORTCUTS;
-use primaports_core::model::Snapshot;
+use rustports_core::engine::SHORTCUTS;
+use rustports_core::model::Snapshot;
 use serde::Deserialize;
 use serde_json::{json, Value};
 use tauri::{AppHandle, Manager, State};
@@ -58,17 +58,17 @@ pub async fn refresh(s: State<'_, SharedState>) -> Res<Snapshot> {
 /// Débit en direct : compteurs de toutes les connexions réseau. L'interface l'appelle chaque seconde, seulement
 /// quand la fenêtre est affichée (cachée, elle est détruite : rien ne tourne).
 #[tauri::command]
-pub async fn net_stats() -> Res<Vec<primaports_core::collect::system::NetSample>> {
-    blocking(primaports_core::collect::system::net_samples).await
+pub async fn net_stats() -> Res<Vec<rustports_core::collect::system::NetSample>> {
+    blocking(rustports_core::collect::system::net_samples).await
 }
 
 /// Alimentation à l'instant : l'interface l'appelle chaque seconde pendant la mesure de la consommation d'un écran
 #[tauri::command]
-pub async fn power_now() -> Res<primaports_core::collect::system::PowerNow> {
-    blocking(primaports_core::collect::system::power_now).await
+pub async fn power_now() -> Res<rustports_core::collect::system::PowerNow> {
+    blocking(rustports_core::collect::system::power_now).await
 }
 
-/// L'utilisateur indique où est branché un écran (sortie vidéo → prise) ; `None` : laisser PrimaPorts deviner
+/// L'utilisateur indique où est branché un écran (sortie vidéo → prise) ; `None` : laisser RustPorts deviner
 #[tauri::command]
 pub fn set_output(s: State<'_, SharedState>, key: String, to: Option<String>) -> Res<Value> {
     let prefs = s.engine.lock().unwrap().set_output(&key, to.as_deref()).map_err(err)?;
@@ -170,12 +170,12 @@ pub fn set_pref(app: AppHandle, s: State<'_, SharedState>, key: String, value: V
         let accel = value.as_str().filter(|a| SHORTCUTS.contains(a));
         if !apply_shortcut(&app, old.as_deref(), accel) {
             let _ = s.engine.lock().unwrap().set_pref("shortcut", &json!(old));
-            primaports_core::log::write("raccourci refusé : déjà pris par un autre programme");
+            rustports_core::log::write("raccourci refusé : déjà pris par un autre programme");
             return Err(err("shortcut-taken"));
         }
     }
     if key == "wifiDetails" {
-        primaports_core::collect::system::allow_wifi_details(value == true);
+        rustports_core::collect::system::allow_wifi_details(value == true);
         s.worker.refresh();
     }
     Ok(prefs)
@@ -222,10 +222,10 @@ pub struct Filter {
 /// Export : l'utilisateur choisit le dossier ; le nom proposé ne contient jamais de chemin ni de caractère interdit
 #[tauri::command]
 pub async fn save_file(app: AppHandle, name: String, content: String, filters: Option<Vec<Filter>>) -> Res<Option<String>> {
-    let base = name.rsplit(['/', '\\']).next().unwrap_or("primaports.txt");
+    let base = name.rsplit(['/', '\\']).next().unwrap_or("rustports.txt");
     let mut safe: String = base.chars().map(|c| if "<>:\"/\\|?*".contains(c) || c.is_control() { '-' } else { c }).take(120).collect();
     if safe.trim().is_empty() {
-        safe = "primaports.txt".into();
+        safe = "rustports.txt".into();
     }
     let filters: Vec<(String, Vec<String>)> = filters
         .unwrap_or_default()
@@ -254,7 +254,7 @@ pub async fn save_file(app: AppHandle, name: String, content: String, filters: O
 /// Journal de diagnostic, joint par l'interface au fichier que l'utilisateur enregistre
 #[tauri::command]
 pub async fn diagnostic_log() -> Res<String> {
-    blocking(primaports_core::log::read).await
+    blocking(rustports_core::log::read).await
 }
 
 #[tauri::command]

@@ -1,6 +1,6 @@
 //! Tests réels sous Windows (intégration continue) : le vrai collecteur sur la vraie machine.
 #![cfg(windows)]
-use primaports_core::{collect::Collector, engine::Engine, win};
+use rustports_core::{collect::Collector, engine::Engine, win};
 
 #[test]
 fn collecte_reelle_rapide_et_coherente() {
@@ -20,7 +20,7 @@ fn collecte_reelle_rapide_et_coherente() {
     let s2 = c.collect();
     eprintln!("collecte : {:?} (première), {:?} (suivante), {} appareils, {} prises", first, t.elapsed(), s2.devices.len(), s2.ports.len());
     // Le moteur l'accepte et calcule prises et conseils
-    let dir = std::env::temp_dir().join(format!("primaports-win-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("rustports-win-{}", std::process::id()));
     let mut e = Engine::open(&dir);
     e.apply(s);
     e.apply(s2);
@@ -31,19 +31,19 @@ fn collecte_reelle_rapide_et_coherente() {
 
 #[test]
 fn ejection_d_un_appareil_inexistant_refusee_proprement() {
-    let r = win::eject(r"USB\VID_0000&PID_0000\PRIMAPORTS-TEST");
+    let r = win::eject(r"USB\VID_0000&PID_0000\RUSTPORTS-TEST");
     assert!(!r.ok);
     assert_eq!(r.code, 13, "CR_NO_SUCH_DEVNODE");
 }
 
 #[test]
 fn surveillance_branchee_sans_erreur() {
-    primaports_core::watch::start(|_| {});
+    rustports_core::watch::start(|_| {});
 }
 
 #[test]
 fn debit_en_direct_releve_rapide() {
-    use primaports_core::collect::system::net_samples;
+    use rustports_core::collect::system::net_samples;
     let a = net_samples();
     let t = std::time::Instant::now();
     let b = net_samples();
@@ -63,7 +63,7 @@ fn debit_en_direct_releve_rapide() {
 
 #[test]
 fn alimentation_instantanee_et_sorties_video() {
-    use primaports_core::collect::system::{battery, display_targets, power_now};
+    use rustports_core::collect::system::{battery, display_targets, power_now};
     let p = power_now();
     // Usure de la batterie : une valeur plausible, ou rien
     let b = battery();
@@ -71,7 +71,7 @@ fn alimentation_instantanee_et_sorties_video() {
     assert!(b.is_none_or(|b| b.health().is_none_or(|h| (5..=100).contains(&h)) && b.cycles.is_none_or(|n| n > 0)));
     eprintln!("alimentation : secteur {}, batterie {}, {:?} W", p.on_ac, p.has_battery, p.draw_w);
     assert!(p.draw_w.is_none() || (!p.on_ac && p.has_battery));
-    eprintln!("portable : {}", primaports_core::collect::system::is_laptop());
+    eprintln!("portable : {}", rustports_core::collect::system::is_laptop());
     // Sortie vidéo : empreinte de 12 caractères hexadécimaux, stable d'une lecture à l'autre
     let a = display_targets();
     let b = display_targets();

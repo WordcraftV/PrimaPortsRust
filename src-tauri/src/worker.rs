@@ -4,8 +4,8 @@
 //! - après un changement d'alimentation, Windows met quelques secondes à mesurer la puissance : seconde collecte à 8 s ;
 //! - filet de sécurité (Bluetooth, batterie) : une collecte toutes les 30 s fenêtre ouverte, toutes les 5 min sinon.
 use crate::{tray, window, SharedState};
-use primaports_core::log;
-use primaports_core::model::{Advice, Snapshot};
+use rustports_core::log;
+use rustports_core::model::{Advice, Snapshot};
 use serde_json::Value;
 use std::sync::mpsc::{channel, Receiver, RecvTimeoutError, Sender};
 use std::time::{Duration, Instant};
@@ -13,7 +13,7 @@ use tauri::{AppHandle, Emitter, Manager};
 use tauri_plugin_notification::NotificationExt;
 
 #[cfg(windows)]
-use primaports_core::{collect::Collector, watch, win};
+use rustports_core::{collect::Collector, watch, win};
 
 const DEBOUNCE: Duration = Duration::from_millis(800);
 const POWER_SETTLE: Duration = Duration::from_secs(8);
@@ -51,7 +51,7 @@ impl Worker {
             });
         }
         std::thread::Builder::new()
-            .name("primaports-collect".into())
+            .name("rustports-collect".into())
             .spawn(move || run(app, rx))
             .expect("fil de collecte");
         Worker { tx }
@@ -106,7 +106,7 @@ impl Source {
         Source
     }
     fn collect(&mut self) -> Snapshot {
-        Snapshot { generated_at: primaports_core::model::now_iso(), ..Default::default() }
+        Snapshot { generated_at: rustports_core::model::now_iso(), ..Default::default() }
     }
 }
 
@@ -169,7 +169,7 @@ fn run(app: AppHandle, rx: Receiver<Req>) {
         }
         due = None;
         #[cfg(windows)]
-        primaports_core::collect::system::want_wifi_details(window::get(&app).is_some() && !window::minimized(&app));
+        rustports_core::collect::system::want_wifi_details(window::get(&app).is_some() && !window::minimized(&app));
         let snap = source.collect();
         last = Some(Instant::now());
         // Au journal : seulement ce qui change, ou une collecte anormalement longue

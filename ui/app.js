@@ -770,6 +770,7 @@ function report(s) {
 // Une cellule qui commence par = + - @ serait exécutée comme formule par Excel : on la neutralise
 const cell = v => `"${String(v ?? '').replace(/^[=+\-@\t\r]/, "'$&").replace(/"/g, '""')}"`;
 const toCsv = (cols, rows) => '\ufeff' + [cols, ...rows].map(r => r.map(cell).join(';')).join('\r\n');
+const fileName = what => `${I18N.product.toLowerCase()}-${what}`;
 const fileStamp = d => new Date(d).toISOString().slice(0, 16).replace(/[T:]/g, '-');
 // Journal tel qu'affiché (recherche et filtre compris)
 function exportLog() {
@@ -777,19 +778,19 @@ function exportLog() {
     const name = anonymous ? L.deviceName(Privacy.eventName(e, genericName)) : nameOf(e);
     return [new Date(e.time).toLocaleString(L.locale), L.t('ev.' + e.type), name, L.category(e.category), eventPort(e)];
   });
-  return download(`primaports-activite-${fileStamp(Date.now())}.csv`, toCsv(L.t('export.logCols'), rows));
+  return download(fileName(`activite-${fileStamp(Date.now())}.csv`), toCsv(L.t('export.logCols'), rows));
 }
 // À joindre à un signalement : journal technique et état du PC, toujours anonymes
 async function exportDiagnostic() {
   const s = exportSnapshot(true), log = await api.diagnosticLog();
   const text = [L.t('diag.title', { version: state.version || '?' }), `${s.computer.maker} ${s.computer.model} · ${s.computer.os}`, new Date().toLocaleString(L.locale),
     '', L.t('diag.log'), log.trim() || L.t('diag.none'), '', L.t('diag.snapshot'), JSON.stringify(s, null, 1)].join('\r\n');
-  return download(`primaports-diagnostic-${fileStamp(Date.now())}.txt`, text);
+  return download(fileName(`diagnostic-${fileStamp(Date.now())}.txt`), text);
 }
 function exportAs(kind) {
   if (kind === 'log') return exportLog();
   const s = exportSnapshot(), stamp = fileStamp(s.generatedAt);
-  const base = `primaports-${s.computer.name}-${stamp}`.replace(/[\\/:*?"<>|\s]+/g, '-');
+  const base = fileName(`${s.computer.name}-${stamp}`).replace(/[\\/:*?"<>|\s]+/g, '-');
   if (kind === 'json') return download(base + '.json', JSON.stringify(s, null, 2));
   if (kind === 'txt') return download(base + '.txt', report(s));
   if (kind === 'copy') return navigator.clipboard.writeText(report(s)).then(() => toast(L.t('ev.copied'), L.t('ev.clipboard')));

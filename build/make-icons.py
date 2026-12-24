@@ -1,4 +1,4 @@
-"""Génère les icônes de PrimaPorts (exe, fenêtre, zone de notification) à partir d'un dessin vectoriel simple.
+"""Génère les icônes de RustPorts (exe, fenêtre, zone de notification) à partir d'un dessin vectoriel simple.
 
 Usage : python build/make-icons.py
 """

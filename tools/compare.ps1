@@ -2,11 +2,11 @@
   Compare, sur ce PC, l'ancien collecteur PowerShell (PrimaPorts 1.x) et le collecteur Rust (2.x).
   Utile pour vérifier que rien n'a été perdu en route : appareils, catégories, prises.
 
-  Usage (depuis le dossier du projet, après « cargo build --release -p primaports-core ») :
+  Usage (depuis le dossier du projet, après « cargo build --release -p rustports-core ») :
     powershell -ExecutionPolicy Bypass -File tools\compare.ps1
 #>
 param(
-    [string]$Exe = (Join-Path $PSScriptRoot '..\target\release\primaports-collect.exe')
+    [string]$Exe = (Join-Path $PSScriptRoot '..\target\release\rustports-collect.exe')
 )
 $ErrorActionPreference = 'Stop'
 [Console]::OutputEncoding = [Text.Encoding]::UTF8

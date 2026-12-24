@@ -147,7 +147,7 @@ unsafe fn display_mode(gdi: &str, p: &DISPLAYCONFIG_PATH_INFO) -> Option<Mode> {
 pub fn monitor_input(gdi: &str) -> Option<u32> {
     let gdi = gdi.to_string();
     let (tx, rx) = std::sync::mpsc::channel();
-    std::thread::Builder::new().name("primaports-ddc".into()).spawn(move || tx.send(read_input(&gdi))).ok()?;
+    std::thread::Builder::new().name("rustports-ddc".into()).spawn(move || tx.send(read_input(&gdi))).ok()?;
     rx.recv_timeout(Duration::from_secs(2)).ok()?
 }
 
@@ -309,7 +309,7 @@ pub struct Adapter {
 }
 
 // Depuis Windows 11 24H2, lire le réseau Wi‑Fi en cours (nom, signal, point d'accès) passe par l'autorisation de
-// localisation : le premier appel refusé fait apparaître une demande de Windows. PrimaPorts ne lit donc ces détails que si
+// localisation : le premier appel refusé fait apparaître une demande de Windows. RustPorts ne lit donc ces détails que si
 // l'autorisation est déjà donnée, ou si l'utilisateur les a demandés dans la fiche du Wi‑Fi, et seulement fenêtre ouverte.
 const WIFI_LOCATION_BUILD: u32 = 26100;
 const SIGNAL_EVERY: Duration = Duration::from_secs(10);
