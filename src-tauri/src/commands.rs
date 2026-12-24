@@ -2,6 +2,7 @@
 //! Tout ce qui vient de l'interface est validé ici : réglages, noms, fichiers, identifiants à éjecter.
 use crate::{icon, os, tray, window, worker, SharedState};
 use rustports_core::engine::SHORTCUTS;
+use rustports_core::live::EjectResult;
 use rustports_core::model::Snapshot;
 use serde::Deserialize;
 use serde_json::{json, Value};
@@ -46,6 +47,9 @@ pub async fn get_state(app: AppHandle, s: State<'_, SharedState>) -> Res<Value> 
         "langPref": e.settings.lang,
         "lang": s.lang().code(),
         "version": app.package_info().version.to_string(),
+        "os": rustports_core::OS.to_lowercase(),
+        // Bureau qui réserve les raccourcis à ses propres réglages (Wayland) : la commande à y associer
+        "shortcutCommand": os::shortcut_command(),
     }))
 }
 
@@ -134,6 +138,10 @@ pub fn set_lang(app: AppHandle, s: State<'_, SharedState>, pref: String) -> Res<
 
 /// Raccourci global : remplace le précédent. `false` s'il est déjà pris par un autre programme : le précédent reste actif
 fn apply_shortcut(app: &AppHandle, old: Option<&str>, accel: Option<&str>) -> bool {
+    // Chargé au premier besoin : sous Linux, ce module se réveille vingt fois par seconde pour guetter les touches
+    if app.try_state::<tauri_plugin_global_shortcut::GlobalShortcut<tauri::Wry>>().is_none() && (accel.is_none() || app.plugin(tauri_plugin_global_shortcut::Builder::new().build()).is_err()) {
+        return accel.is_none();
+    }
     let gs = app.global_shortcut();
     if let Some(a) = accel.filter(|a| !gs.is_registered(*a)) {
         let ok = gs.on_shortcut(a, |app, _, event| {
@@ -205,7 +213,7 @@ pub fn restore_advice(s: State<'_, SharedState>) -> Value {
 
 /// Éjecte un disque USB de l'instantané courant (l'appareil réellement éjecté vient du collecteur)
 #[tauri::command]
-pub async fn eject(s: State<'_, SharedState>, id: String) -> Res<worker::EjectResult> {
+pub async fn eject(s: State<'_, SharedState>, id: String) -> Res<EjectResult> {
     let target = s.engine.lock().unwrap().eject_target(&id).map_err(err)?;
     let shared = s.inner().clone();
     blocking(move || shared.worker.eject(target)).await?
@@ -282,6 +290,12 @@ pub fn window_action(app: AppHandle, action: String) {
         "drag" => w.start_dragging(),
         _ => Ok(()),
     };
+}
+
+/// Quitter depuis la fenêtre : le menu de l'icône n'existe pas sur tous les bureaux
+#[tauri::command]
+pub fn quit(app: AppHandle) {
+    window::quit(&app);
 }
 
 #[tauri::command]

@@ -1,0 +1,36 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "bundle": {
+    "targets": [
+      "deb",
+      "rpm"
+    ],
+    "homepage": "https://github.com/WordcraftV/PrimaPortsRust",
+    "icon": [
+      "icons/32x32.png",
+      "icons/128x128.png",
+      "icons/128x128@2x.png"
+    ],
+    "linux": {
+      "deb": {
+        "section": "utils",
+        "desktopTemplate": "linux/rustports.desktop",
+        "recommends": [
+          "udisks2"
+        ],
+        "files": {
+          "/usr/share/icons/hicolor/scalable/apps/RustPorts.svg": "../ui/icon.svg"
+        }
+      },
+      "rpm": {
+        "desktopTemplate": "linux/rustports.desktop",
+        "recommends": [
+          "udisks2"
+        ],
+        "files": {
+          "/usr/share/icons/hicolor/scalable/apps/RustPorts.svg": "../ui/icon.svg"
+        }
+      }
+    }
+  }
+}

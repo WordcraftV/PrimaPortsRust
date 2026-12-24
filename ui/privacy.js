@@ -36,6 +36,7 @@
     };
 
     if (s.computer) s.computer = { ...s.computer, name: 'PC' };
+    if (s.power && s.power.chargerPort) s.power.chargerPort = alias('port', s.power.chargerPort);
     // Noms des appareils branchés derrière un hub (link.parts) : un téléphone peut y porter le prénom de son propriétaire
     const link = l => { if (!l) return l; const { parts: _names, ...rest } = l; return rest; };
     // Une prise porte aussi le nom de ce qui y est branché directement : un téléphone, même s'il partage sa connexion
@@ -45,7 +46,8 @@
     s.devices = (s.devices || []).map(d => {
       const info = (d.info || [])
         .filter(([k]) => !SENSITIVE.has(k))
-        .map(([k, v]) => k === 'volume' && v && typeof v === 'object' ? [k, { ...v, label: null }] : [k, v]);
+        // Sous Linux, un volume n'a pas de lettre mais un nom, souvent choisi par son propriétaire
+        .map(([k, v]) => k === 'volume' && v && typeof v === 'object' ? [k, { ...v, label: null, letter: /^[A-Z]:$/i.test(v.letter) ? v.letter : '' }] : [k, v]);
       const { alias: _nickname, eject: _ejectId, ...rest } = d;   // surnom (« Disque de Jean ») et identifiant USB avec n° de série
       return {
         ...rest,
@@ -62,6 +64,8 @@
       s.diagnostic = {
         lanes: (s.diagnostic.lanes || []).map(l => ({ ...l, hub: hub(l.hub) })),
         displays: (s.diagnostic.displays || []).map(x => ({ ...x, instance: alias('device', x.instance) })),
+        // Linux : prises USB‑C et sorties vidéo du PC, sans rien de ce qui y est branché
+        ...(s.diagnostic.typec ? { typec: s.diagnostic.typec, outputs: s.diagnostic.outputs, jacks: s.diagnostic.jacks } : {}),
       };
     }
     // Conseils : mêmes alias que les appareils et les prises

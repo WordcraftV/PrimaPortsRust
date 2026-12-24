@@ -1,76 +1,76 @@
 //! Icône près de l'horloge : clic = afficher / cacher ; clic droit = menu (ouvrir, réanalyser, éjecter un disque,
-//! démarrage, quitter).
+//! démarrage, quitter). Le dessin de l'icône et du menu dépend du système ; ce qu'ils contiennent, non.
 use crate::{os, window, worker, SharedState};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Mutex;
-use tauri::menu::{CheckMenuItem, Menu, MenuItem, PredefinedMenuItem};
-use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
-use tauri::{AppHandle, Manager, Wry};
+use tauri::{AppHandle, Manager};
 
-const ID: &str = "main";
+#[cfg(windows)]
+#[path = "windows.rs"]
+mod imp;
+#[cfg(target_os = "linux")]
+#[path = "linux.rs"]
+mod imp;
+
 /// Début de l'identifiant des entrées « Éjecter… » ; la suite est l'appareil
 const EJECT: &str = "eject:";
 static LAST_COUNT: AtomicUsize = AtomicUsize::new(usize::MAX);
 /// Disques proposés dans le menu actuel
 static DRIVES: Mutex<Vec<(String, String)>> = Mutex::new(Vec::new());
 
+/// Ligne du menu
+#[derive(Clone)]
+enum Entry {
+    Item { id: String, label: String },
+    Check { id: String, label: String, on: bool },
+    Separator,
+}
+
 fn drives(s: &SharedState) -> Vec<(String, String)> {
     let e = s.engine.lock().unwrap();
     s.text.lock().unwrap().eject_items(&e)
 }
 
-fn menu(app: &AppHandle) -> tauri::Result<Menu<Wry>> {
+fn entries(app: &AppHandle) -> Vec<Entry> {
     let s = app.state::<SharedState>();
     let list = drives(&s);
     let t = s.text.lock().unwrap();
-    let open = MenuItem::with_id(app, "open", t.t("tray.open", &[]), true, None::<&str>)?;
-    let refresh = MenuItem::with_id(app, "refresh", t.t("tray.refresh", &[]), true, None::<&str>)?;
-    let login = CheckMenuItem::with_id(app, "login", t.t("tray.login", &[]), true, os::open_at_login(), None::<&str>)?;
-    let quit = MenuItem::with_id(app, "quit", t.t("tray.quit", &[]), true, None::<&str>)?;
-    let separator = || PredefinedMenuItem::separator(app);
-    let menu = Menu::with_items(app, &[&open, &refresh, &separator()?])?;
-    for (id, label) in &list {
-        menu.append(&MenuItem::with_id(app, format!("{EJECT}{id}"), label, true, None::<&str>)?)?;
-    }
+    let item = |id: &str, key: &str| Entry::Item { id: id.into(), label: t.t(key, &[]) };
+    let mut out = vec![item("open", "tray.open"), item("refresh", "tray.refresh"), Entry::Separator];
+    out.extend(list.iter().map(|(id, label)| Entry::Item { id: format!("{EJECT}{id}"), label: label.clone() }));
     if !list.is_empty() {
-        menu.append(&separator()?)?;
+        out.push(Entry::Separator);
     }
-    menu.append_items(&[&login, &separator()?, &quit])?;
+    out.extend([Entry::Check { id: "login".into(), label: t.t("tray.login", &[]), on: os::open_at_login() }, Entry::Separator, item("quit", "tray.quit")]);
     *DRIVES.lock().unwrap() = list;
-    Ok(menu)
+    out
+}
+
+/// Entrée choisie dans le menu (sur le fil principal)
+fn chosen(app: &AppHandle, id: &str) {
+    match id {
+        "open" => window::show(app),
+        "refresh" => app.state::<SharedState>().worker.refresh(),
+        "login" => {
+            os::set_open_at_login(!os::open_at_login());
+            refresh_menu(app);
+        }
+        "quit" => window::quit(app),
+        id => {
+            if let Some(device) = id.strip_prefix(EJECT) {
+                eject(app, device.to_string());
+            }
+        }
+    }
 }
 
 pub fn create(app: &AppHandle) -> tauri::Result<()> {
     crate::icon::load(app);
-    TrayIconBuilder::with_id(ID)
-        .icon(crate::icon::tray_icon(app))
-        .tooltip(rustports_core::PRODUCT)
-        .menu(&menu(app)?)
-        .show_menu_on_left_click(false)
-        .on_tray_icon_event(|tray, event| {
-            if let TrayIconEvent::Click { button: MouseButton::Left, button_state: MouseButtonState::Up, .. } = event {
-                window::toggle(tray.app_handle());
-            }
-        })
-        .on_menu_event(|app, event| match event.id.as_ref() {
-            "open" => window::show(app),
-            "refresh" => app.state::<SharedState>().worker.refresh(),
-            "login" => {
-                os::set_open_at_login(!os::open_at_login());
-                refresh_menu(app);
-            }
-            "quit" => {
-                app.state::<SharedState>().quitting.store(true, Ordering::SeqCst);
-                app.exit(0);
-            }
-            id => {
-                if let Some(device) = id.strip_prefix(EJECT) {
-                    eject(app, device.to_string());
-                }
-            }
-        })
-        .build(app)?;
-    Ok(())
+    imp::create(app, entries(app))
+}
+/// Logo choisi par l'utilisateur
+pub fn refresh_icon(app: &AppHandle) {
+    imp::set_icon(app);
 }
 
 /// Éjecte un disque sans ouvrir la fenêtre ; le résultat est dit par une notification, même si les autres sont coupées :
@@ -84,7 +84,7 @@ fn eject(app: &AppHandle, id: String) {
             let name = e.snapshot.as_ref().and_then(|s2| s2.device(&id)).map(|d| s.text.lock().unwrap().device_name(d)).unwrap_or_default();
             (name, e.eject_target(&id))
         };
-        // Code 13 : disque déjà parti ; sans réponse de Windows, refus sans raison connue
+        // Code 13 : disque déjà parti ; sans réponse du système, refus sans raison connue
         let (ok, code, veto, veto_name) = match target.map(|t| s.worker.eject(t)) {
             Ok(Ok(r)) => (r.ok, r.code, r.veto, r.veto_name),
             Ok(Err(_)) => (false, 0, 0, String::new()),
@@ -95,11 +95,9 @@ fn eject(app: &AppHandle, id: String) {
     });
 }
 
-/// Menu reconstruit (changement de langue, démarrage avec Windows modifié depuis la fenêtre, disque branché ou retiré)
+/// Menu reconstruit (changement de langue, démarrage automatique modifié depuis la fenêtre, disque branché ou retiré)
 pub fn refresh_menu(app: &AppHandle) {
-    if let (Some(tray), Ok(m)) = (app.tray_by_id(ID), menu(app)) {
-        let _ = tray.set_menu(Some(m));
-    }
+    imp::set_menu(app, entries(app));
     LAST_COUNT.store(usize::MAX, Ordering::SeqCst);
 }
 
@@ -118,8 +116,7 @@ fn update_tooltip(app: &AppHandle, n: usize) {
     if LAST_COUNT.swap(n, Ordering::SeqCst) == n {
         return;
     }
-    let Some(tray) = app.tray_by_id(ID) else { return };
     let s = app.state::<SharedState>();
     let text = s.text.lock().unwrap().t(if n > 1 { "tray.tooltipMany" } else { "tray.tooltip" }, &[("n", n.to_string())]);
-    let _ = tray.set_tooltip(Some(text));
+    imp::set_tooltip(app, text);
 }

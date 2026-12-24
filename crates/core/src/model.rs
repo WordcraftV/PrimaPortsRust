@@ -40,6 +40,9 @@ pub struct Device {
     /// Écran : sortie vidéo du PC qui le porte (empreinte de la carte graphique et du connecteur)
     #[serde(skip_serializing_if = "Option::is_none")]
     pub output: Option<String>,
+    /// Écran : prise USB‑C qui porte l'image, quand le système le dit (Linux ; Windows ne le dit jamais)
+    #[serde(skip)]
+    pub port_seen: Option<String>,
 }
 
 impl Device {
@@ -146,6 +149,11 @@ pub struct Power {
     pub cycles: Option<u32>,
     /// Somme des puissances maximales déclarées par les appareils USB
     pub usb_w: f64,
+    /// Puissance que le chargeur USB‑C annonce, et prise qui alimente le PC (Linux)
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub charger_seen_w: Option<f64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub charger_port: Option<String>,
     // Ajoutés par le moteur
     pub charger_w: Option<f64>,
     pub pc_estimate_w: Option<f64>,

@@ -5,6 +5,7 @@
 //! - prise jack (état des sorties audio, tenu dans le registre).
 //!
 //! Rien ne tourne entre deux événements : les rappels viennent du système, et le fil du registre dort sur un événement.
+pub use crate::live::Change;
 use crate::win::Key;
 use std::ffi::c_void;
 use std::sync::Arc;
@@ -17,15 +18,6 @@ use windows_sys::Win32::System::Registry::*;
 use windows_sys::Win32::System::SystemServices::GUID_ACDC_POWER_SOURCE;
 use windows_sys::Win32::System::Threading::{CreateEventW, WaitForSingleObject, INFINITE};
 use windows_sys::Win32::UI::WindowsAndMessaging::DEVICE_NOTIFY_CALLBACK;
-
-/// Origine d'un changement
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Change {
-    Device,
-    Power,
-    Network,
-    Audio,
-}
 
 type Callback = Arc<dyn Fn(Change) + Send + Sync>;
 

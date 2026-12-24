@@ -12,8 +12,9 @@ Based on [PrimaPorts](https://github.com/SkyFrostYT/PrimaPorts) by [SkyFrostYT](
 
 [![Version](https://img.shields.io/github/package-json/v/WordcraftV/PrimaPortsRust/RustMain?label=version&color=16a35a)](https://github.com/WordcraftV/PrimaPortsRust/releases?q=RustPorts&expanded=true)
 ![Windows 10 / 11](https://img.shields.io/badge/Windows-10%20%2F%2011-0078D4)
+![Linux](https://img.shields.io/badge/Linux-.deb%20%2F%20.rpm-333333)
 
-### [⬇ Download RustPorts for Windows](https://github.com/WordcraftV/PrimaPortsRust/releases?q=RustPorts&expanded=true)
+### [⬇ Download RustPorts for Windows or Linux](https://github.com/WordcraftV/PrimaPortsRust/releases?q=RustPorts&expanded=true)
 
 </div>
 
@@ -24,12 +25,12 @@ Based on [PrimaPorts](https://github.com/SkyFrostYT/PrimaPorts) by [SkyFrostYT](
 
 ## Why RustPorts?
 
-Windows knows exactly what is plugged into your computer, but that information is scattered across
+Your computer knows exactly what is plugged into it, but that information is scattered across
 Device Manager, Bluetooth settings and power settings. RustPorts brings it all together in one clean
 window: one glance tells you **which port is in use, by what, at what speed and at what power**.
 
-RustPorts is PrimaPorts rewritten in Rust: the same features, with far less memory and processing. The original version,
-built with Electron, keeps the name PrimaPorts.
+RustPorts is PrimaPorts rewritten in Rust: the same features, with far less memory and processing, on Windows and on Linux.
+The original version, built with Electron and Windows-only, keeps the name PrimaPorts.
 
 ## Features
 
@@ -44,11 +45,11 @@ built with Electron, keeps the name PrimaPorts.
 - **Bluetooth**: only devices that are actually connected are shown, with their battery level when they report it.
 - **Power**: power drawn from the charger, battery charging rate, PC consumption measured on battery, battery capacity, voltage, health (what is left of the original capacity) and charge cycles.
 - **Real time**: a device appears as soon as it is plugged in and disappears as soon as it is removed. The activity log keeps track of every connection, with search, filter and export.
-- **Unobtrusive**: closing the window sends it to the system tray. RustPorts keeps watching and shows a Windows notification for every connection.
+- **Unobtrusive**: closing the window sends it to the system tray. RustPorts keeps watching and shows a notification for every connection.
 - **Your style**: six ready-made styles (Prima, Office, Neon, Retro, Candy, Night) or fine-tuning: light, dark or automatic mode, 8 accent colors or any color, 4 ambiances, 4 icon packs (Outline, Duo, Colors, Emoji), 4 logos (also used for the tray icon), corners, density and font.
-- **Bilingual**: English and French interface, following your Windows language or your own choice.
-- **Ultra light**: written in Rust. A scan takes a few tens of milliseconds, nothing runs between two connections (Windows notifies RustPorts) and, with the window closed, only a tiny program of a few megabytes stays in the notification area.
-- **Handy**: global shortcut to open RustPorts from anywhere (off by default), start with Windows, export to CSV, JSON or text, quick search (`Ctrl K`), light or dark theme, layout that adapts to your screen size.
+- **Bilingual**: English and French interface, following your system language or your own choice.
+- **Ultra light**: written in Rust. A scan takes a few tens of milliseconds, nothing runs between two connections (the system notifies RustPorts) and, with the window closed, only a small program stays in the notification area: a few megabytes on Windows, around thirty on Linux.
+- **Handy**: global shortcut to open RustPorts from anywhere (off by default), start with your session, export to CSV, JSON or text, quick search (`Ctrl K`), light or dark theme, layout that adapts to your screen size.
 
 <div align="center">
   <img src="docs/screenshot-en-details.png" alt="Device details: port in use, negotiated speed and requested power" width="88%">
@@ -60,7 +61,7 @@ built with Electron, keeps the name PrimaPorts.
   <br><sub>The Customize panel: ready-made styles, colors, icon and logo packs.</sub>
 </div>
 
-## Installation
+## Installing on Windows
 
 1. Download the [latest release](https://github.com/WordcraftV/PrimaPortsRust/releases?q=RustPorts&expanded=true) (not published yet: meanwhile, the same files are at the bottom of the [latest successful build](https://github.com/WordcraftV/PrimaPortsRust/actions/workflows/ci.yml?query=branch%3ARustMain+is%3Asuccess), with a GitHub account):
    - **`RustPorts-Setup-x.y.z.exe`**: installer, with Desktop and Start menu shortcuts (recommended);
@@ -74,6 +75,25 @@ RustPorts renders its interface with WebView2, already present on up-to-date Win
 **Coming from PrimaPorts?** Launch RustPorts once, then uninstall the old version if you like (*Settings* → *Apps*).
 - **PrimaPorts 2.x** is RustPorts under its former name. Quit it first (right-click its icon → *Quit*). Everything is carried over: settings, device names, activity, appearance, PC map and starting with Windows.
 - **PrimaPorts 1.x** (Electron): the activity log, settings, device names and charger wattage are carried over; the appearance and the PC map need to be set up once again. Both apps can stay installed.
+
+## Installing on Linux
+
+1. Download the package for your system from the [latest release](https://github.com/WordcraftV/PrimaPortsRust/releases?q=RustPorts&expanded=true) (not published yet: meanwhile, file “RustPorts-linux” at the bottom of the [latest successful build](https://github.com/WordcraftV/PrimaPortsRust/actions/workflows/ci.yml?query=branch%3ARustMain+is%3Asuccess), with a GitHub account):
+   - **`RustPorts-x.y.z-amd64.deb`**: Ubuntu 22.04 and later, Linux Mint 21 and later, Debian 12 and later;
+   - **`RustPorts-x.y.z-x86_64.rpm`**: Fedora.
+2. Install it with a double-click, or in a terminal, from the download folder:
+
+```bash
+sudo apt install ./RustPorts-*.deb
+```
+
+```bash
+sudo dnf install ./RustPorts-*.rpm
+```
+
+**Requirements:** a 64-bit (x86) PC. RustPorts renders its interface with WebKitGTK, which the package installs if needed. No administrator rights are needed to use it.
+
+**No tray icon?** GNOME only shows tray icons with the *AppIndicator* extension (already enabled on Ubuntu; on Fedora: `sudo dnf install gnome-shell-extension-appindicator`, then enable it in *Extensions* after logging back in). RustPorts works without it: start it again from the applications menu to reopen its window, and quit it from the **…** menu.
 
 ## Usage
 
@@ -90,15 +110,15 @@ RustPorts renders its interface with WebView2, already present on up-to-date Win
 | Notifications, tips, security, shortcut, startup | **…** menu → *Settings* (or `Ctrl ,`) |
 | Export | **…** menu, top right |
 | Rescan · Search · Zoom | `F5` · `Ctrl K` · `Ctrl +` / `Ctrl -` / `Ctrl 0` |
-| Actually quit | Right-click the tray icon → *Quit* |
+| Actually quit | Right-click the tray icon → *Quit* (on Linux, also **…** menu → *Quit RustPorts*) |
 
 ## Privacy
 
-RustPorts runs **entirely offline**: no internet connection, no telemetry, no account. WebView2, the Windows component that displays its window, would contact Microsoft by itself: RustPorts sets it up so that it cannot find any server, and an automatic check verifies it for every version.
+RustPorts runs **entirely offline**: no internet connection, no telemetry, no account. WebView2, the Windows component that displays its window, would contact Microsoft by itself: RustPorts sets it up so that it cannot find any server. For every version, an automatic check verifies that nothing leaves the PC, on Windows and on Linux.
 
-**Wi‑Fi**: Windows 11 (24H2 and later) only shares the network name and signal with apps allowed to use location. RustPorts only asks for them when you click "Show name and signal" in the Wi‑Fi details, and never reads your position.
+**Wi‑Fi**: Windows 11 (24H2 and later) only shares the network name and signal with apps allowed to use location. RustPorts only asks for them when you click "Show name and signal" in the Wi‑Fi details, and never reads your position. Linux has no such restriction.
 
-The activity log and settings stay on your PC, in `%APPDATA%\RustPorts`. On first launch they are carried over from PrimaPorts if it was used on this PC; **Clear** in the activity card also erases, in its folder, what was carried over.
+The activity log and settings stay on your PC, in `%APPDATA%\RustPorts` (Windows) or `~/.config/RustPorts` (Linux, a folder only you can read). On Windows, on first launch, they are carried over from PrimaPorts if it was used on this PC; **Clear** in the activity card also erases, in its folder, what was carried over.
 
 **Reporting a problem?** The **…** menu → **Diagnostic file** saves RustPorts' technical log (crashes, errors, durations) and the state of the PC. It is always anonymous (your user name and the PC name are hidden) and nothing is sent: you attach it yourself.
 
@@ -107,39 +127,48 @@ Before sharing an export on a forum, tick **Anonymous exports** in the **…** m
 ## How it works
 
 - **All Rust, no PowerShell, no WMI.** The device list is read from Windows (SetupAPI) in a single pass; USB ports, their type, the negotiated speed and the declared power are read from the USB controllers, the way Microsoft's USBView tool does; displays through the Windows display API and their EDID; battery, network and drives through their drivers.
-- **Nothing runs for nothing.** Windows notifies RustPorts of every connection, AC / battery switch, network cable or audio jack; a scan only runs then (plus a safety check every 30 s with the window open, every 5 min otherwise).
-- **Window closed, memory released.** The window (WebView2 web engine) is destroyed 30 s after being hidden and recreated when reopened: only a tiny program stays in the notification area.
+- **On Linux, everything comes from the kernel**: `/sys` for ports, devices, USB‑C connectors, displays and the battery; the graphics card for the current display mode, the sound card for audio jacks, the Wi‑Fi driver for the network. Two desktop services do the rest: BlueZ (Bluetooth) and UDisks (ejection).
+- **Nothing runs for nothing.** The system notifies RustPorts of every connection, AC / battery switch, network cable or audio jack; a scan only runs then (plus a safety check every 30 s with the window open, every 5 min otherwise).
+- **Window closed, memory released.** The window (WebView2 or WebKitGTK web engine) is destroyed 30 s after being hidden and recreated when reopened: only a tiny program stays in the notification area.
 - **Windows libraries only.** A fake system library dropped next to the portable version, in Downloads for instance, is never loaded.
 - The app is built with [Tauri 2](https://tauri.app); the interface (HTML, CSS, JavaScript) is embedded in the program.
 
 ## Good to know
 
 - The power shown for a USB device is **the maximum it declares**, not a live measurement.
-- Windows does not report the charger's wattage: you enter it once in the Power panel.
-- On AC power, Windows only measures the battery charging rate, so the PC's consumption is **estimated** from measurements taken on battery.
+- Windows does not report the charger's wattage: you enter it once in the Power panel. Linux gives that of a USB‑C charger, and the port it is plugged into, on many recent laptops.
+- On AC power, only the battery charging rate is measured, so the PC's consumption is **estimated** from measurements taken on battery.
 - Only USB ports are known in advance. An HDMI, audio jack or Ethernet port only appears while it is in use.
-- With a USB‑C to HDMI adapter, Windows often reports "DisplayPort".
-- A display connected over USB‑C is linked to its port when Windows gives a reliable hint (the display's USB hub, a device from its maker or bearing its model name, a "Billboard" device alone on the port). Windows never says which port carries the picture: without a hint, a laptop's display is shown "over USB‑C" (on the only free USB‑C port when there is just one), and you can set the port once in its details (**Plugged into**). RustPorts then remembers the PC's video output (graphics card and connector), which always leads to the same port, and recognizes any display plugged in there later; it also learns it on its own whenever a display gives a reliable hint.
-- Windows does not report the power exchanged over USB Power Delivery. For a portable display powered by the PC, **Measure its consumption** in its details measures it on battery (PC consumption with the display, then without): an indicative value, remembered for that display model.
+- With a USB‑C to HDMI adapter, the system often reports "DisplayPort".
+- **Linux and port shapes**: the kernel only tells a USB‑C port from a USB‑A one if the PC has a USB‑C controller that says so, as most recent laptops do. Otherwise RustPorts just writes "USB 3" or "USB 2.0". If the manufacturer did not describe the PC's ports, only occupied ones appear.
+- **Linux and USB‑C displays**: on those same laptops, Linux often says which port carries the picture; RustPorts then shows it right away, without asking you anything.
+- **Linux and NVIDIA**: with the NVIDIA driver, displays only appear if its `modeset` option is on, which is the case in recent versions.
+- **Global shortcut on Linux**: on a Wayland desktop, an application cannot reserve a shortcut itself; RustPorts then gives the command to bind to a shortcut in your desktop's settings.
+- A display connected over USB‑C is linked to its port when the system gives a reliable hint (the display's USB hub, a device from its maker or bearing its model name, a "Billboard" device alone on the port). Windows never says which port carries the picture: without a hint, a laptop's display is shown "over USB‑C" (on the only free USB‑C port when there is just one), and you can set the port once in its details (**Plugged into**). RustPorts then remembers the PC's video output (graphics card and connector), which always leads to the same port, and recognizes any display plugged in there later; it also learns it on its own whenever a display gives a reliable hint.
+- Neither Windows nor Linux reports the power a display exchanges over USB Power Delivery. For a portable display powered by the PC, **Measure its consumption** in its details measures it on battery (PC consumption with the display, then without): an indicative value, remembered for that display model.
 - A dock is recognized by what it contains beyond a plain hub (a "Billboard" device for video, a network adapter, a DisplayLink adapter). A Thunderbolt 3 dock has its own USB controller: RustPorts no longer counts its ports as the PC's, but cannot always tell which Thunderbolt port of the PC it is plugged into. Windows does not say whether the dock is charging the PC.
-- Speed tips rely on what Windows knows about the device (read from its USB descriptors). Power tips compare the declared maximum with what a port guarantees (2.5 W on USB 2, 4.5 W on USB 3, 7.5 W on USB‑C): many ports supply more, hence the cautious wording.
+- Speed tips rely on what the device itself announces (its USB descriptors). Power tips compare the declared maximum with what a port guarantees (2.5 W on USB 2, 4.5 W on USB 3, 7.5 W on USB‑C): many ports supply more, hence the cautious wording.
 - **Charger too weak**: the tip waits until the battery has been draining for at least five minutes and has lost 1% of its capacity; a short peak does not trigger it. If you limited charging in the manufacturer's settings, the PC may use the battery on purpose: hide the tip.
 - **Keeps disconnecting**: three returns within thirty seconds on the same port, in ten minutes. The device's notifications are then paused and the activity only keeps its latest state, until ten quiet minutes have passed.
 - **New keyboard**: many mice, wireless receivers and security keys also show up as a keyboard; each one is announced only once. Those already plugged in on first launch are assumed to be yours. RustPorts can neither stop a device from typing, nor recognize a rigged stick that copies the exact identity of a known keyboard that is currently unplugged.
 - Health and cycles come from the battery itself: some laptops do not report them, and nothing is shown then.
-- Live throughput is only measured while the window is open (one read of the Windows counters per second): with the window closed, nothing runs. Wi‑Fi and 4G/5G trigger neither notifications nor history entries, since they connect on their own (waking from sleep, changing networks). The Wi‑Fi network name is removed from anonymous exports.
+- Live throughput is only measured while the window is open (one read of the system counters per second): with the window closed, nothing runs. Wi‑Fi and 4G/5G trigger neither notifications nor history entries, since they connect on their own (waking from sleep, changing networks). The Wi‑Fi network name is removed from anonymous exports.
 - When in doubt, the JSON export (**…** menu) includes a `diagnostic` section with raw port and display data.
 
 ## Building from source
 
-Requirements: [Rust](https://rustup.rs) (stable, with the Visual Studio build tools) and [Node.js](https://nodejs.org) 20 or later.
+Requirements: [Rust](https://rustup.rs) (stable; on Windows, with the Visual Studio build tools) and [Node.js](https://nodejs.org) 20 or later. On Linux (Ubuntu, Debian), also:
+
+```bash
+sudo apt install build-essential pkg-config libwebkit2gtk-4.1-dev librsvg2-dev
+```
 
 ```bash
 npm install
 npm run dev
 ```
 
-To produce the installer (`target/release/bundle/nsis/`) and the standalone program (`target/release/RustPorts.exe`, usable as the portable version):
+To produce the installer (`target/release/bundle/nsis/`) and the standalone program (`target/release/RustPorts.exe`, usable as the portable version) on Windows, or the packages (`target/release/bundle/deb/` and `rpm/`) on Linux:
 
 ```bash
 npm run build
@@ -152,24 +181,25 @@ npm test
 cargo test --workspace
 ```
 
-`npm test` checks strings, anonymous exports and appearance; `npm run test:ui` the interface in Edge; `cargo test` checks the core (ports, tips, settings, activity log) and, on Windows, the real scan, ejection and monitoring.
+`npm test` checks strings, anonymous exports and appearance; `npm run test:ui` the interface in Edge; `cargo test` checks the core (ports, tips, settings, activity log) the real scan, ejection and monitoring; on Linux, also the collector on a fake laptop with its dock.
 
 Tools:
 - `cargo run --release -p rustports-core --bin rustports-collect` prints the PC snapshot as JSON (`--bench 30`: scan speed);
 - `tools\compare.ps1` compares, on your PC, the Rust collector with the former PowerShell collector;
-- `tools\measure.ps1 -Exe <program>` measures memory and CPU use, window hidden then open.
+- `tools\measure.ps1 -Exe <program>` measures memory and CPU use, window hidden then open;
+- `tools/check-linux.py` tries the Linux version the way a user would: in a virtual PC, it plugs in a keyboard, a USB drive and a charger, ejects the drive, and checks that nothing goes out on the network.
 
-On every push to GitHub, continuous integration (`.github/workflows/ci.yml`) runs the tests and the collector on Windows, then builds the installer and the portable version (downloadable from the *Actions* tab). The `bench.yml` workflow measures side by side the consumption of version 1.3.0 (Electron) and of the Rust version.
+On every push to GitHub, continuous integration (`.github/workflows/ci.yml`) runs the tests and the collector on Windows and Linux, then builds the installer, the portable version and the packages (downloadable from the *Actions* tab). The `bench.yml` workflow measures side by side the consumption of version 1.3.0 (Electron) and of the Rust version.
 
-**Publishing a version**: bump `version` in `package.json` (and `Cargo.toml`), then on GitHub *Releases* → *Draft a new release*, create a tag containing that number (e.g. `v2.0.0`) and publish. The `.github/workflows/release.yml` workflow builds the app from that tag and attaches the installer, the portable version and their SHA‑256 checksums to the release. For an already published release: *Actions* → *Release* → *Run workflow*.
+**Publishing a version**: bump `version` in `package.json` (and `Cargo.toml`), then on GitHub *Releases* → *Draft a new release*, create a tag containing that number (e.g. `v2.0.0`) and publish. The `.github/workflows/release.yml` workflow builds the app from that tag and attaches the installer, the portable version, the Linux packages and their SHA‑256 checksums to the release. For an already published release: *Actions* → *Release* → *Run workflow*.
 
 | Folder / file | Purpose |
 | --- | --- |
-| `crates/core/` | Rust core: native collection (`collect/`), monitoring (`watch.rs`), ports and tips (`ports.rs`), settings and activity log (`engine.rs`), diagnostic log (`log.rs`), notification strings (`text.rs`). |
-| `src-tauri/` | Tauri app: tray icon, window, notifications, global shortcut, start with Windows, commands called by the interface. |
+| `crates/core/` | Rust core: native collection (`collect/` for Windows, `linux/` for Linux), monitoring (`watch.rs`), ports and tips (`ports.rs`), settings and activity log (`engine.rs`), diagnostic log (`log.rs`), notification strings (`text.rs`). |
+| `src-tauri/` | Tauri app: tray icon, window, notifications, global shortcut, start with the session, commands called by the interface. `os/` and `tray/`: what differs from one system to the other. |
 | `ui/` | User interface (HTML, CSS, JavaScript); `ui/bridge.js` connects it to the Rust program, `ui/i18n.js` holds the English and French strings. |
 | `ui/privacy.js` | Anonymous exports. |
 | `ui/style.js` | Customization: ready-made styles, colors, ambiances, icon and logo packs. |
 | `test/` | Interface tests (`npm test`, `npm run test:ui`). |
-| `tools/` | Comparison with the former PowerShell collector (`legacy-collector/`), consumption measurements, portable version check (CI). |
+| `tools/` | Comparison with the former PowerShell collector (`legacy-collector/`), consumption measurements, checks of the portable version and of the Linux version (CI). |
 | `build/` | Script that generates the icons (`python build/make-icons.py`). |

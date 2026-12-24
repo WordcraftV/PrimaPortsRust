@@ -5,8 +5,10 @@ pub mod system;
 pub mod usb;
 
 use crate::decode::video_input;
+use crate::live::EjectResult;
 use crate::model::{now_iso, Computer, Device, Keyboard, Link, Port, Power, Snapshot};
-use crate::win::{DevInfo, Key};
+use crate::names::{bluetooth_category, contains_any, is_gamepad_name, starts_with_ci, vendor_name};
+use crate::win::{self, DevInfo, Key};
 use serde_json::{json, Value};
 use std::collections::HashMap;
 use usb::Lane;
@@ -86,34 +88,9 @@ pub fn nodes() -> Vec<Node> {
     list
 }
 
-fn vendor_name(vid: &str) -> Option<&'static str> {
-    Some(match vid {
-        "046D" => "Logitech", "1532" => "Razer", "045E" => "Microsoft", "1038" => "SteelSeries", "0951" => "Kingston",
-        "0781" => "SanDisk", "090C" => "Silicon Motion", "05AC" => "Apple", "04E8" => "Samsung", "2717" => "Xiaomi",
-        "18D1" => "Google", "13D3" => "IMC Networks", "0BDA" => "Realtek", "8087" => "Intel", "1B1C" => "Corsair",
-        "3434" => "Keychron", "258A" => "Sinowealth", "0B05" => "ASUS", "17EF" => "Lenovo", "413C" => "Dell",
-        "03F0" => "HP", "04A9" => "Canon", "04B8" => "Epson", "054C" => "Sony", "057E" => "Nintendo", "0D8C" => "C-Media",
-        "1915" => "Nordic", "0E8D" => "MediaTek", "322E" => "Sonix", "2109" => "VIA Labs", "05E3" => "Genesys Logic",
-        "152D" => "JMicron", "174C" => "ASMedia", "1058" => "Western Digital", "0BC2" => "Seagate", "14CD" => "Super Top",
-        "1E7D" => "ROCCAT", "0C45" => "Microdia", "046A" => "Cherry", "20A0" => "Clay Logic", "1050" => "Yubico",
-        "0A12" => "CSR", "2357" => "TP-Link", "0846" => "Netgear", "2001" => "D-Link", "0B95" => "ASIX", "1A86" => "QinHeng",
-        _ => return None,
-    })
-}
-
-fn lower(s: &str) -> String {
-    s.to_lowercase()
-}
-fn starts_with_ci(s: &str, prefix: &str) -> bool {
-    s.get(..prefix.len()).is_some_and(|p| p.eq_ignore_ascii_case(prefix))
-}
-fn contains_any(s: &str, words: &[&str]) -> bool {
-    let l = lower(s);
-    words.iter().any(|w| l.contains(w))
-}
 /// Nom générique donné par Windows (« Périphérique USB composite », « HID-compliant mouse »…)
 fn is_generic(name: &str) -> bool {
-    let l = lower(name);
+    let l = name.to_lowercase();
     const PREFIXES: [&str; 12] = [
         "périphérique usb composite", "usb composite device", "usb input device", "périphérique hid", "hid-compliant",
         "périphérique conforme aux", "périphérique clavier pih", "hid keyboard device", "souris hid", "hid-compliant mouse",
@@ -147,6 +124,11 @@ struct Attachment {
     self_hub: bool,
     /// Contrôleur USB d'une station Thunderbolt qui porte l'appareil
     dock: Option<String>,
+}
+
+/// Éjecte un appareil USB (identifiant donné par une collecte)
+pub fn eject(target: &str) -> EjectResult {
+    win::eject(target)
 }
 
 pub struct Collector {
@@ -386,9 +368,7 @@ impl Collector {
                 if mk.first().and_then(|k| k.class.as_deref()).is_some_and(|c| c.eq_ignore_ascii_case("mouse")) { "mouse" } else { "keyboard" }
             } else if classes.iter().any(|c| c == "xnacomposite" || c == "xboxcomposite" || c == "xinput")
                 // Manette avant l'audio : beaucoup de manettes ont une prise casque intégrée
-                || kids.iter().copied().chain(std::iter::once(r)).any(|k| k.name.as_deref().is_some_and(|n| {
-                    contains_any(n, &["game controller", "gamecontroller", "contrôleur de jeu", "gamepad", "manette", "xbox", "dualsense", "dualshock", "wireless controller"])
-                }))
+                || kids.iter().copied().chain(std::iter::once(r)).any(|k| k.name.as_deref().is_some_and(is_gamepad_name))
             {
                 "gamepad"
             } else if has("media") || has("audioendpoint") {
@@ -518,29 +498,8 @@ impl Collector {
                 continue;
             };
             let Some(raw) = rest.get(..12).filter(|r| b.bt_connected && r.chars().all(|c| c.is_ascii_hexdigit())) else { continue };
-            let (major, minor) = ((b.bt_cod >> 8) & 0x1F, (b.bt_cod >> 6) & 0x3);
             let n = b.name.clone().unwrap_or_default();
-            let cat = match major {
-                2 => Some("phone"),
-                4 => Some("audio"),
-                6 => Some("printer"),
-                5 if minor == 1 => Some("keyboard"),
-                5 if minor == 2 => Some("mouse"),
-                _ => None,
-            }
-            .unwrap_or_else(|| {
-                if contains_any(&n, &["key", "clavier", "kb"]) {
-                    "keyboard"
-                } else if contains_any(&n, &["mouse", "souris", "mx master", "mx anywhere", "trackpad"]) {
-                    "mouse"
-                } else if contains_any(&n, &["buds", "pods", "jbl", "bose", "sony wh", "headset", "casque", "speaker", "enceinte", "boom", "charge", "flip", "soundcore", "beats"]) {
-                    "audio"
-                } else if contains_any(&n, &["redmi", "galaxy", "iphone", "pixel", "xiaomi", "oneplus", "phone", "honor", "huawei", "oppo"]) {
-                    "phone"
-                } else {
-                    "usb"
-                }
-            });
+            let cat = bluetooth_category(b.bt_cod, &n);
             // Niveau de batterie : publié sur le nœud de l'appareil ou sur son profil mains-libres
             let batt = if b.bt_battery >= 0 { b.bt_battery } else { all.iter().find(|x| x.bt_battery >= 0 && x.id.to_uppercase().contains(raw)).map(|x| x.bt_battery).unwrap_or(-1) };
             let mut d = Device::new(&b.id, cat, n.clone(), if is_le { "bluetooth-le" } else { "bluetooth" });
@@ -631,27 +590,7 @@ impl Collector {
             d.speed_mbps = Some(n.mbps);
             d.add_info("wifiAccess", n.wifi_access.map(Value::from).unwrap_or(Value::Null));
             if let Some(w) = &n.wifi {
-                d.add_info("ssid", w.ssid.clone());
-                d.add_info("signal", w.signal);
-                if w.generation > 0 {
-                    d.add_info("wifiGen", w.generation);
-                }
-                let band = match w.mhz {
-                    2400..=2500 => Some("2.4"),
-                    4900..=5900 => Some("5"),
-                    5925..=7125 => Some("6"),
-                    _ if w.mhz == 0 && (1..=14).contains(&w.channel) => Some("2.4"),
-                    _ => None,
-                };
-                if let Some(b) = band {
-                    d.add_info("band", b);
-                }
-                if w.channel > 0 {
-                    d.add_info("channel", w.channel);
-                }
-                if w.tx_mbps > 0.0 {
-                    d.add_info("txRate", w.tx_mbps);
-                }
+                w.describe(&mut d);
             }
             match n.kind {
                 system::NetKind::Wired if is_usb => {

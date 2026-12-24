@@ -3,7 +3,7 @@
 //! - déconnexions à répétition : faux contact, câble abîmé, pile faible ;
 //! - nouveau clavier : un appareil jamais vu, qui peut taper à la place de l'utilisateur (clé USB piégée).
 //!
-//! Rien ici n'appelle Windows ni ne lit l'heure : tout est testé. Mêmes règles dans la version Electron (`app/alerts.js`).
+//! Rien ici n'appelle le système ni ne lit l'heure : tout est testé. Mêmes règles dans la version Electron (`app/alerts.js`).
 use crate::engine::unserialized_model;
 use crate::model::{Advice, Keyboard, Power, Snapshot};
 use serde_json::{json, Value};
@@ -90,7 +90,7 @@ fn place(id: &str, e: &Value) -> String {
     }
     match (e["dock"].as_str(), e["port"]["type"].as_str()) {
         (Some(dock), _) => dock.into(),
-        (_, Some("usb-a" | "usb-c")) => e["port"].to_string(),
+        (_, Some("usb" | "usb-a" | "usb-c")) => e["port"].to_string(),
         _ => id.into(),
     }
 }

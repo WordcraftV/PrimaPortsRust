@@ -517,7 +517,7 @@ impl Engine {
         }
     }
 
-    // Windows ne donne ni la puissance du chargeur (saisie par l'utilisateur) ni la consommation du PC sur
+    // Windows ne donne ni la puissance du chargeur (saisie par l'utilisateur ; Linux, parfois) ni la consommation du PC sur
     // secteur : les consommations mesurées sur batterie servent à l'estimer.
     fn enrich_power(&mut self, s: &mut Snapshot, record: bool) {
         let p = &mut s.power;
@@ -536,7 +536,8 @@ impl Engine {
         }
         let mut recent: Vec<f64> = self.settings.draws.iter().filter(|d| now.saturating_sub(d.at) < WEEK_MS).map(|d| d.w).collect();
         recent.sort_by(|a, b| a.total_cmp(b));
-        p.charger_w = self.settings.charger_w;
+        // Indiquée par l'utilisateur, sinon annoncée par le chargeur USB‑C (Linux)
+        p.charger_w = self.settings.charger_w.or(p.charger_seen_w);
         if !recent.is_empty() {
             p.pc_estimate_w = Some((recent[recent.len() / 2] * 10.0).round() / 10.0); // médiane
             p.pc_estimate_at = self.settings.draws.last().map(|d| iso_from_ms(d.at));
@@ -1065,7 +1066,7 @@ mod tests {
         let mut e = Engine::open(tmpdir());
         e.apply(snap(all()));
         let fr = crate::text::Text::new(crate::text::Lang::Fr);
-        assert_eq!(fr.eject_items(&e), [("CARTE1".to_string(), "Éjecter CARTE1 (E: F:)".to_string()), ("CLE".into(), "Éjecter Bang && Co (G:)".into())]);
+        assert_eq!(fr.eject_items(&e), [("CARTE1".to_string(), "Éjecter CARTE1 (E: F:)".to_string()), ("CLE".into(), "Éjecter Bang & Co (G:)".into())]);
         e.ejected("USB\\VID_05E3\\1");
         let ev = e.apply(snap(vec![all().remove(2)]));
         assert_eq!(ev.iter().map(|x| x["quiet"].clone()).collect::<Vec<_>>(), [json!(true), json!(true)]);

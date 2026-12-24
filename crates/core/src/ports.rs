@@ -90,7 +90,7 @@ pub fn usbc_candidates(s: &Snapshot, docks: &[String]) -> Vec<usize> {
 
 /// Un appareil ordinaire (clé, souris…) est branché directement sur la prise : aucun écran ne peut y passer
 fn ordinary_occupant(s: &Snapshot, pi: usize) -> bool {
-    s.ports[pi].device_id.as_deref().and_then(|id| s.device(id)).is_some_and(|o| !via_hub(o) && !matches!(o.category.as_str(), "display" | "dock"))
+    s.ports[pi].device_id.as_deref().and_then(|id| s.device(id)).is_some_and(|o| !via_hub(o) && !matches!(o.category.as_str(), "display" | "dock" | "power"))
 }
 
 /// Consommation mesurée d'un écran (watts), s'il en a une
@@ -147,6 +147,17 @@ pub fn link_displays(s: &mut Snapshot, docks: &[String], mem: &Memory) -> Vec<(S
     let video = |s: &Snapshot, di: usize| matches!(s.devices[di].connection.as_str(), "dp" | "dp-usb4") && s.devices[di].port_ref.is_none() && s.devices[di].dock.is_none();
     let plain = |s: &Snapshot, di: usize, dp: &'static str| if s.devices[di].connection == "dp-usb4" { "usbc-usb4" } else { dp };
 
+    // 0. Linux dit parfois lui-même par quelle prise passe l'image. Un choix de l'utilisateur passe avant : c'est qu'il a
+    //    corrigé une erreur du fabricant du PC
+    for &di in &displays {
+        let d = &s.devices[di];
+        let chosen = mem.output_of(d).is_some_and(|(_, user)| *user);
+        let seen = d.port_seen.as_deref().filter(|_| !chosen && video(s, di));
+        if let Some(pi) = seen.and_then(|id| s.ports.iter().position(|p| p.id == id)) {
+            let note = if is_dock(s, pi) { "usbc-dock" } else { plain(s, di, "usbc-dp-alt") };
+            attach_display(s, di, pi, note);
+        }
+    }
     // 1. Le hub de l'écran (ou un appareil à son nom) est sur une prise USB‑C : c'est la sienne
     for &di in &displays {
         if !video(s, di) {
@@ -394,6 +405,19 @@ fn attach_to_docks(s: &mut Snapshot, docks: &[String]) {
     }
 }
 
+/// Chargeur branché sur une prise USB‑C (Linux dit laquelle) : il s'y range, ou sous la station ou l'écran qui charge le PC
+fn attach_charger(s: &mut Snapshot, docks: &[String]) {
+    let Some(pi) = s.power.charger_port.as_deref().and_then(|id| s.ports.iter().position(|p| p.id == id)) else { return };
+    let Some(ci) = s.devices.iter().position(|d| d.category == "power") else { return };
+    let (pid, kind) = (s.ports[pi].id.clone(), s.ports[pi].kind.clone());
+    let dock = if docks.contains(&pid) { s.devices.iter().find(|d| d.category == "dock" && d.port_ref.as_deref() == Some(&pid)).map(|d| d.id.clone()) } else { None };
+    let host = dock.or_else(|| s.ports[pi].display.clone());
+    let c = &mut s.devices[ci];
+    (c.port_ref, c.port_type, c.dock) = (Some(pid), Some(kind), host);
+    let id = c.id.clone();
+    s.ports[pi].device_id.get_or_insert(id);
+}
+
 /// Puissance que chaque prise fournit (maximum déclaré par les appareils USB) et total USB du PC.
 /// Un appareil branché derrière un hub qui a sa propre alimentation ne compte pas ; un hub alimenté par le PC compte.
 pub fn compute_power(s: &mut Snapshot) {
@@ -402,7 +426,8 @@ pub fn compute_power(s: &mut Snapshot) {
         let mut w = hub_watts(&s.ports[i]);
         let id = s.ports[i].id.clone();
         for d in &s.devices {
-            if d.port_ref.as_deref() == Some(&id) && !d.powered_by_hub && d.category != "display" {
+            // Ni un écran (compté plus bas), ni le chargeur, qui apporte du courant au lieu d'en prendre
+            if d.port_ref.as_deref() == Some(&id) && !d.powered_by_hub && !matches!(d.category.as_str(), "display" | "power") {
                 if let Some(dw) = d.watts {
                     w += dw;
                 }
@@ -540,6 +565,7 @@ pub fn enrich_with(s: &mut Snapshot, mem: &Memory) -> Vec<(String, String)> {
             d.info.push(("measured".into(), json!({ "w": w, "at": at })));
         }
     }
+    attach_charger(s, &docks);
     compute_power(s);
     compute_advice(s);
     learned

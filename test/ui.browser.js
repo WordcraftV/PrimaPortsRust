@@ -29,7 +29,7 @@ function fakeEngine([tauri, hostile]) {
     : v && typeof v === 'object' ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, keep.has(k) ? x : bad(x)])) : v;
   const out = v => hostile ? bad(v) : v;
   const day = n => new Date(Date.now() - n * 864e5).toISOString();
-  const T = window.__test = { calls: [], saved: [], net: 0, asked: false, screen: true, drawW: 20, onAC: false, power: {}, advice: [], emit: {} };
+  const T = window.__test = { calls: [], saved: [], net: 0, asked: false, screen: true, state: {}, drawW: 20, onAC: false, power: {}, advice: [], emit: {} };
   const snapshot = () => ({
     generatedAt: new Date().toISOString(), computer: { name: 'PC-DE-JEAN', maker: 'ACME', model: 'X1', os: 'Windows 11' },
     ports: [{ id: 'HUB|1', type: 'usb-c', usb3: true, seenMbps: 20000 }, { id: 'HUB|2', type: 'usb-a', usb3: true, deviceId: 'TEL', link: { name: 'Galaxy de Jean' } }],
@@ -51,7 +51,7 @@ function fakeEngine([tauri, hostile]) {
   const engine = async (cmd, a) => {
     T.calls.push(cmd);
     switch (cmd) {
-      case 'get_state': return out({ snapshot: snapshot(), history, prefs, openAtLogin: false, langPref: 'fr', lang: 'fr', version: '9.9.9' });
+      case 'get_state': return out({ snapshot: snapshot(), history, prefs, openAtLogin: false, langPref: 'fr', lang: 'fr', version: '9.9.9', ...T.state });
       case 'refresh': T.push(); return snapshot();
       case 'net_stats': T.net += 125000; return [{ id: 'NET:{W}', rx: T.net, tx: 0, linkMbps: 800 }];
       case 'power_now': return { onAC: T.onAC, hasBattery: true, drawW: T.drawW };
@@ -181,6 +181,37 @@ test('raccourci déjà pris : le précédent reste choisi', async t => {
   await page.locator('[data-shortcut="Alt+Shift+P"]').click();
   await page.locator('#shortcutError:not([hidden])').waitFor();
   assert.equal(await page.locator('[data-shortcut][aria-checked="true"]').getAttribute('data-shortcut'), 'CommandOrControl+Alt+P');
+  page.done();
+});
+
+// Réponses propres à Linux, données par le moteur au chargement de la page
+if (TAURI) test('Linux : textes, chargeur annoncé, prises sans forme connue, raccourci Wayland, Quitter', async t => {
+  const page = await open(t);
+  assert.equal(await page.locator('[data-quit]').isHidden(), true, 'sous Windows, « Quitter » est dans le menu de l’icône');
+  await page.evaluate(() => {
+    const T = window.__test;
+    Object.assign(T.state, { os: 'linux', shortcutCommand: 'RustPorts' });
+    Object.assign(T.power, { onAC: true, chargerW: 65, chargerSeenW: 65 });
+    return load();
+  });
+  const power = page.locator('#power');
+  assert.match(await power.innerText(), /65 W max\s+annoncés par le chargeur/);
+  assert.equal(await power.locator('[data-edit-charger]').count(), 0, 'rien à indiquer');
+  await page.evaluate(() => { window.__test.power.chargerW = 45; window.__test.push(); });
+  assert.equal(await power.locator('[data-edit-charger]').count(), 1, 'valeur choisie par l’utilisateur : modifiable');
+  await page.evaluate(() => { Object.assign(window.__test.power, { hasBattery: false }); window.__test.push(); });
+  assert.match(await power.innerText(), /pas de batterie : Linux ne peut pas mesurer/);
+  await page.locator('#moreBtn').click();
+  await page.locator('[data-quit]').click();
+  assert.equal(await page.evaluate(() => window.__test.calls.filter(c => c === 'quit').length), 1);
+  await page.keyboard.press('Escape');
+  await page.keyboard.press('Control+,');
+  const settings = await page.locator('#stylePanel').innerText();
+  assert.match(settings, /Wayland[^]*avec cette commande : RustPorts/);
+  assert.match(settings, /Lancer au démarrage du PC/);
+  assert.equal(await page.locator('[data-shortcut-toggle]').count(), 0);
+  assert.ok(!(await page.locator('body').innerText()).includes('Windows'));
+  assert.equal(await page.evaluate(() => L.portLabel({ type: 'usb', usb3: true, n: 2 })), 'USB 3 n°2');
   page.done();
 });
 

@@ -1,9 +1,10 @@
 //! Fenêtre principale : créée à la demande, cachée à la fermeture puis détruite au bout de 30 s pour libérer
 //! le moteur web. Taille, position, zoom et couleurs mémorisés comme dans la version 1.x (`window.json`).
-use crate::{worker, SharedState};
+use crate::{os, worker, SharedState};
 use rustports_core::engine::write_atomic;
 use rustports_core::log;
 use serde::{Deserialize, Serialize};
+use serde_json::json;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::Mutex;
@@ -166,11 +167,13 @@ pub fn hide(app: &AppHandle) {
     s.window.visible.store(false, Ordering::SeqCst);
     if !s.window.told_about_tray.swap(true, Ordering::SeqCst) {
         let t = s.text.lock().unwrap();
-        let (title, body) = (t.t("notif.stillRunning", &[]), t.t("notif.stillRunningBody", &[]));
+        // Bureau sans icônes près de l'horloge : la fenêtre se rouvre depuis le menu des applications
+        let how = if os::tray_available() { "notif.stillRunningBody" } else { "notif.stillRunningNoTray" };
+        let (title, body) = (t.t("notif.stillRunning", &[]), t.t(how, &[]));
         drop(t);
         worker::notify(app, &title, &body);
     }
-    // Fenêtre toujours cachée 30 s plus tard : détruite, la mémoire du moteur web est rendue à Windows
+    // Fenêtre toujours cachée 30 s plus tard : détruite, la mémoire du moteur web est rendue au système
     let generation = s.window.generation.load(Ordering::SeqCst);
     let app = app.clone();
     std::thread::spawn(move || {
@@ -182,6 +185,14 @@ pub fn hide(app: &AppHandle) {
             }
         }
     });
+}
+
+/// Arrête RustPorts pour de bon
+pub fn quit(app: &AppHandle) {
+    if let Some(s) = state(app) {
+        s.quitting.store(true, Ordering::SeqCst);
+    }
+    app.exit(0);
 }
 
 /// Clic sur l'icône près de l'horloge ou raccourci : cache la fenêtre si elle est au premier plan, sinon l'affiche.
@@ -236,6 +247,9 @@ fn create(app: &AppHandle, attempt: u32) {
     let (w, h, pos, zoom) = initial_bounds(app, &s.window);
     s.window.layout.lock().unwrap().zoom = Some(zoom);
     let (bg, _) = s.window.colors();
+    // Connus de la page dès sa première image : sinon, quand elle tarde à charger, elle s'affiche un instant dans la langue du
+    // moteur web au lieu de celle qui est choisie
+    let boot = json!({ "lang": s.lang().code(), "os": rustports_core::OS.to_lowercase() });
     let mut b = WebviewWindowBuilder::new(app, LABEL, WebviewUrl::App("index.html".into()))
         .title(rustports_core::PRODUCT)
         .inner_size(w, h)
@@ -243,6 +257,7 @@ fn create(app: &AppHandle, attempt: u32) {
         .decorations(false)
         .visible(false)
         .additional_browser_args(WEB_OPTIONS)
+        .initialization_script(format!("window.rustportsBoot={boot}"))
         // Glisser-déposer HTML (schéma du PC) au lieu du dépôt de fichiers de Tauri
         .disable_drag_drop_handler()
         // L'interface ne quitte jamais ses propres pages (un lien ou un fichier glissé n'est pas ouvert)
@@ -313,7 +328,7 @@ fn create(app: &AppHandle, attempt: u32) {
 /// réessaie, sauf si l'utilisateur l'a déjà fait.
 fn retry(app: &AppHandle, attempt: u32, error: &str) {
     if attempt == 1 || attempt >= ATTEMPTS {
-        log::write(&format!("fenêtre impossible à créer (WebView2 ?), essai {attempt} : {error}"));
+        log::write(&format!("fenêtre impossible à créer (moteur web ?), essai {attempt} : {error}"));
     }
     let Some(s) = state(app).filter(|_| attempt < ATTEMPTS) else { return };
     let (app, generation) = (app.clone(), s.window.generation.load(Ordering::SeqCst));
@@ -336,8 +351,8 @@ fn save_bounds(app: &AppHandle, w: &WebviewWindow, now: bool) {
         if !maximized && !minimized {
             let f = w.scale_factor().unwrap_or(1.0);
             if let (Ok(p), Ok(sz)) = (w.outer_position(), w.inner_size()) {
-                l.x = Some((p.x as f64 / f).round());
-                l.y = Some((p.y as f64 / f).round());
+                let at = |v: i32| os::knows_window_position().then(|| (v as f64 / f).round());
+                (l.x, l.y) = (at(p.x), at(p.y));
                 l.width = Some((sz.width as f64 / f).round());
                 l.height = Some((sz.height as f64 / f).round());
             }

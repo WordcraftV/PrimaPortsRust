@@ -1,5 +1,6 @@
 //! Petits outils autour des API Windows : chaînes UTF‑16, poignées, registre, liste des périphériques.
 #![allow(clippy::missing_safety_doc)]
+use crate::live::EjectResult;
 use std::ffi::c_void;
 use windows_sys::core::GUID;
 use windows_sys::Win32::Devices::DeviceAndDriverInstallation::*;
@@ -234,16 +235,6 @@ impl Drop for DevInfo {
     fn drop(&mut self) {
         unsafe { SetupDiDestroyDeviceInfoList(self.0) };
     }
-}
-
-/// Résultat d'une demande d'éjection : code CONFIGRET (0 = réussi), raison du refus et qui bloque
-#[derive(Debug, Clone, serde::Serialize)]
-pub struct EjectResult {
-    pub ok: bool,
-    pub code: u32,
-    pub veto: i32,
-    #[serde(rename = "vetoName")]
-    pub veto_name: String,
 }
 
 /// Demande à Windows d'arrêter l'appareil pour qu'il puisse être débranché (« Retirer en toute sécurité »).

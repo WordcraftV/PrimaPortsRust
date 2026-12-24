@@ -92,9 +92,7 @@ pub fn set(app: &AppHandle, pngs: Option<Pngs>) -> Result<(), String> {
             }
         }
     }
-    if let Some(tray) = app.tray_by_id("main") {
-        let _ = tray.set_icon(Some(tray_icon(app)));
-    }
+    crate::tray::refresh_icon(app);
     if let Some(w) = crate::window::get(app) {
         let icon = window_icon(app).or_else(|| app.default_window_icon().map(|i| i.clone().to_owned()));
         if let Some(i) = icon {

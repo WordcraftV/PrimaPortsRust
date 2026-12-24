@@ -1,21 +1,31 @@
-//! RustPorts — cœur de l'application : collecte native (Windows), rapprochement des prises, conseils,
-//! réglages et journal. Tout ce qui ne dépend pas de Windows est testé sur n'importe quel système.
+//! RustPorts — cœur de l'application : collecte native (Windows, Linux), rapprochement des prises, conseils,
+//! réglages et journal. Tout ce qui ne dépend pas du système est testé partout.
 /// Nom de l'application, le même que dans `ui/i18n.js`. Jusqu'à la 2.5.1, cette version s'appelait PrimaPorts, comme la
 /// version Electron, qui garde ce nom.
 pub const PRODUCT: &str = "RustPorts";
+/// Système d'exploitation, tel qu'il est nommé dans les textes affichés (« {os} »)
+pub const OS: &str = if cfg!(windows) { "Windows" } else { "Linux" };
 
 pub mod alerts;
 pub mod decode;
 pub mod edid;
 pub mod engine;
+pub mod live;
 pub mod log;
 pub mod model;
+pub mod names;
 pub mod ports;
 pub mod text;
 
+// Même façade pour les deux systèmes : `collect::Collector`, `collect::system` (relevés d'un instant) et `watch`
 #[cfg(windows)]
 pub mod collect;
 #[cfg(windows)]
-pub mod win;
-#[cfg(windows)]
 pub mod watch;
+#[cfg(windows)]
+pub mod win;
+
+#[cfg(target_os = "linux")]
+mod linux;
+#[cfg(target_os = "linux")]
+pub use linux::{collect, desktop, watch};

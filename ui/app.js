@@ -43,6 +43,7 @@ const GLYPHS = {
   thunderbolt: '<rect x="4" y="6" width="26" height="10" rx="5"/><path d="m18 7.5-3.2 3.7h4.4L16 14.5"/>',
 };
 GLYPHS.vga = GLYPHS.dvi;
+GLYPHS.usb = GLYPHS['usb-a'];   // prise USB de forme inconnue (Linux)
 GLYPHS['wireless-display'] = GLYPHS.wireless;
 GLYPHS['ethernet-usb'] = GLYPHS.ethernet;
 GLYPHS['dp-usb4'] = GLYPHS['usb-c'];
@@ -70,7 +71,9 @@ const state = {
   renaming: null,          // appareil en cours de renommage (la liste n'est pas redessinée pendant la saisie)
   ejecting: new Set(),
 };
-let L = I18N.create(I18N.resolve('auto', navigator.language));   // textes de la langue courante
+const boot = window.rustportsBoot || {};   // langue et système, donnés par le programme avant même les données
+let os = boot.os || 'windows';   // certains textes en dépendent
+let L = I18N.create(boot.lang || I18N.resolve('auto', navigator.language), os);   // textes de la langue courante
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 // Heure d'un événement du journal ; la date s'ajoute dès qu'il n'est plus d'aujourd'hui
 function when(iso) {
@@ -145,7 +148,7 @@ function render() {
   // Fenêtre cachée dans la zone de notification : on redessinera au retour
   if (asleep()) { state.dirty = true; return; }
   state.dirty = false;
-  $('#machine').textContent = `${s.computer.name} · ${s.computer.model || ''}`;
+  $('#machine').textContent = [s.computer.name, s.computer.model].filter(Boolean).join(' · ');
   // Heure de la dernière analyse, au survol de « En direct »
   $('#live').title = `${L.t('bar.liveTitle')} · ${L.t('bar.lastScan', { time: new Date(s.generatedAt).toLocaleTimeString(L.locale) })}`;
   renderPorts(s);
@@ -421,7 +424,7 @@ function actions(d) {
 }
 
 // ------------------------------------------------------------------ prise d'un écran
-// Windows ne dit pas par quelle prise passe l'image d'un écran. L'utilisateur l'indique une fois : le moteur retient
+// Windows ne dit pas par quelle prise passe l'image d'un écran, Linux pas toujours. L'utilisateur l'indique une fois : le moteur retient
 // la sortie vidéo du PC (carte graphique + connecteur), qui mène toujours à la même prise.
 function outputPicker(d) {
   if (d.category !== 'display' || !d.output || !['dp', 'dp-usb4'].includes(d.connection) || typeof api.setOutput !== 'function') return '';
@@ -557,8 +560,11 @@ function renderPower(p) {
   const when = p.pcEstimateAt ? new Date(p.pcEstimateAt).toLocaleString(L.locale, { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }) : '';
   let head, bar = '', hint = '';
 
-  if (!p.onAC) {
-    // Sur batterie : Windows mesure la consommation réelle du PC
+  const fixed = !p.hasBattery && p.onAC;   // PC fixe : seules les puissances déclarées en USB sont connues
+  if (fixed) {
+    head = `<p class="hint">${t('power.noBattery')}</p>`;
+  } else if (!p.onAC) {
+    // Sur batterie : la consommation réelle du PC est mesurée
     head = `<div class="watts"><b>${p.drawW ? num(p.drawW) : '—'}</b><span>W</span></div>
       <p class="watts-cap">${p.drawW ? t('power.drawCap') : t('power.measuring')}</p>`;
   } else if (pc) {
@@ -579,13 +585,15 @@ function renderPower(p) {
     hint = `<p class="hint">${t('power.hint')}</p>`;
   }
 
-  const chargerRow = p.chargerW
+  // Chargeur USB‑C qui dit lui-même sa puissance (Linux) : rien à indiquer
+  const announced = p.chargerSeenW && p.chargerW === p.chargerSeenW;
+  const chargerRow = announced ? `${t('power.chargerMax', { w: num(p.chargerW, 0) })}<small>${esc(t('power.announced'))}</small>` : p.chargerW
     ? `${t('power.chargerMax', { w: num(p.chargerW, 0) })} <button class="link" type="button" data-edit-charger>${t('power.edit')}</button>`
     : `<button class="link accent" type="button" data-edit-charger>${t('power.set')}</button>`;
   const rows = [
-    [t('power.charger'), p.onAC ? chargerRow : `${t('power.unplugged')}${p.chargerW ? ' · ' + t('power.chargerMax', { w: num(p.chargerW, 0) }) : ''}`],
-    p.onAC && [t('power.rechargeRow'), charge ? `${num(charge)} W` : p.drainW ? t('power.draining', { w: num(p.drainW) }) : t('power.idle')],
-    p.onAC && [t('power.pcRow'), pc ? `≈ ${num(pc)} W<small>${esc(t('power.measuredOn', { when }))}</small>` : t('power.notMeasured')],
+    !fixed && [t('power.charger'), p.onAC ? chargerRow : `${t('power.unplugged')}${p.chargerW ? ' · ' + t('power.chargerMax', { w: num(p.chargerW, 0) }) : ''}`],
+    p.onAC && !fixed && [t('power.rechargeRow'), charge ? `${num(charge)} W` : p.drainW ? t('power.draining', { w: num(p.drainW) }) : t('power.idle')],
+    p.onAC && !fixed && [t('power.pcRow'), pc ? `≈ ${num(pc)} W<small>${esc(t('power.measuredOn', { when }))}</small>` : t('power.notMeasured')],
     [t('power.usbRow'), `${num(p.usbW || 0)} W`],
   ].filter(Boolean);
 
@@ -660,7 +668,7 @@ function toast(title, body, category = 'usb', warn = false) {
   $('#toasts').append(el);
   setTimeout(() => { el.classList.add('out'); setTimeout(() => el.remove(), 260); }, 4000);
 }
-// Quand la fenêtre est cachée, c'est l'application qui envoie une notification Windows
+// Quand la fenêtre est cachée, c'est l'application qui envoie une notification du système
 
 // ------------------------------------------------------------------ données (via le processus principal)
 async function load() {
@@ -669,7 +677,10 @@ async function load() {
     state.snap = s.snapshot; state.history = s.history; state.openAtLogin = s.openAtLogin; state.langPref = s.langPref;
     state.version = s.version;
     if (s.prefs) state.prefs = s.prefs;
-    L = I18N.create(s.lang);
+    os = s.os || os;
+    state.shortcutCommand = s.shortcutCommand || null;   // Wayland : raccourci à créer dans les réglages du bureau
+    document.querySelector('[data-quit]').hidden = os !== 'linux' || !api.quit;   // l'icône et son menu n'existent pas sur tous les bureaux
+    L = I18N.create(s.lang, os);
     $('#live').classList.add('on');
     beat();
     syncLoginItem();
@@ -742,7 +753,7 @@ function syncAnonymize() { document.querySelector('[data-anonymize]').setAttribu
 async function download(name, text) {
   const ext = name.split('.').pop();
   const saved = await api.saveFile(name, text, [{ name: L.t('export.filter.' + ext), extensions: [ext] }]);
-  if (saved) toast(L.t('ev.exported'), saved.split('\\').pop(), 'storage');
+  if (saved) toast(L.t('ev.exported'), saved.split(/[\\/]/).pop(), 'storage');
 }
 function report(s) {
   const p = s.power || {}, t = L.t, num = L.num;
@@ -904,6 +915,7 @@ document.addEventListener('click', e => {
     api.setOpenAtLogin(!state.openAtLogin).then(on => { state.openAtLogin = on; syncLoginItem(); });
     return;
   }
+  if (e.target.closest('[data-quit]')) { api.quit(); return; }
   if (e.target.closest('[data-diagnostic]')) {
     closeMenu();
     exportDiagnostic().catch(e => toast(L.t('dev.error'), L.error(e)));
@@ -912,8 +924,8 @@ document.addEventListener('click', e => {
   const kind = e.target.closest('[data-log]');
   if (kind) { state.logKind = kind.dataset.log; renderHistory(); return; }
   if (e.target.closest('#langBtn')) {
-    // Bascule FR ⇄ EN ; le choix est mémorisé (sinon la langue suit celle de Windows)
-    api.setLang(L.lang === 'fr' ? 'en' : 'fr').then(r => { state.langPref = r.pref; L = I18N.create(r.lang); applyLang(); });
+    // Bascule FR ⇄ EN ; le choix est mémorisé (sinon la langue suit celle du système)
+    api.setLang(L.lang === 'fr' ? 'en' : 'fr').then(r => { state.langPref = r.pref; L = I18N.create(r.lang, os); applyLang(); });
     return;
   }
   const ex = e.target.closest('[data-export]');
@@ -1154,10 +1166,10 @@ function settingsBody() {
         <div class="sw-list">${sw(p.keyboardAlert !== false, t('set.keyboard'), t('set.keyboard.d'), 'data-pref="keyboardAlert"')}</div>
       </section>
       <section class="sp-section"><h3>${esc(t('set.shortcut'))}</h3>
-        <div class="sw-list">${sw(p.shortcut, t('set.shortcut.on'), t('set.shortcut.d'), 'data-shortcut-toggle')}</div>
+        ${state.shortcutCommand ? `<p class="muted">${esc(t('set.shortcut.none', { cmd: state.shortcutCommand }))}</p>` : `<div class="sw-list">${sw(p.shortcut, t('set.shortcut.on'), t('set.shortcut.d'), 'data-shortcut-toggle')}</div>
         ${p.shortcut ? `<div class="seg" role="radiogroup" aria-label="${esc(t('set.shortcut'))}">${SHORTCUTS.map(k =>
           `<button type="button" role="radio" data-shortcut="${k}" aria-checked="${p.shortcut === k}"><kbd>${esc(keysLabel(k))}</kbd></button>`).join('')}</div>` : ''}
-        <p class="sp-error" id="shortcutError" role="alert" hidden></p>
+        <p class="sp-error" id="shortcutError" role="alert" hidden></p>`}
       </section>
       <section class="sp-section"><h3>${esc(t('set.startup'))}</h3>
         <div class="sw-list">${sw(state.openAtLogin, t('menu.login'), '', 'data-login-item')}</div>
@@ -1261,6 +1273,7 @@ function shortLabel(type, p = {}) {
   switch (type) {
     case 'usb-c': return p.n ? `C·${p.n}` : 'USB‑C';
     case 'usb-a': return (p.usb3 ? 'A3' : 'A2') + (p.n ? `·${p.n}` : '');
+    case 'usb': return (p.usb3 ? 'USB3' : 'USB2') + (p.n ? `·${p.n}` : '');
     case 'hdmi': return 'HDMI';
     case 'dp': case 'dp-usb4': return 'DP';
     case 'dvi': return 'DVI';

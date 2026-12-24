@@ -1,6 +1,6 @@
-# Joint l'installeur et la version portable à une release GitHub.
+# Joint l'installeur et la version portable (Windows) et les paquets (Linux) à une release GitHub.
 # - Automatique : publier une release (onglet Releases → Draft a new release → Publish) lance ce workflow,
-#   qui construit l'application depuis le tag de la release et y ajoute les .exe.
+#   qui construit l'application depuis le tag de la release et y ajoute les fichiers.
 # - À la main : Actions → Release → Run workflow, avec le nom du tag d'une release déjà publiée.
 #
 # Deux étapes séparées : la première construit le programme avec les outils du projet, sans aucun droit sur le dépôt ;
@@ -14,7 +14,7 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: Tag de la release à compléter (ex. v2.6.0)
+        description: Tag de la release à compléter (ex. v2.7.0)
         required: true
 
 permissions:
@@ -24,8 +24,8 @@ env:
   TAG: ${{ github.event.release.tag_name || inputs.tag }}
 
 jobs:
-  build:
-    name: Installeur et version portable
+  windows:
+    name: Installeur et version portable (Windows)
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
@@ -56,16 +56,55 @@ jobs:
           mkdir -p out
           cp target/release/bundle/nsis/*.exe "out/RustPorts-Setup-$version.exe"
           cp target/release/RustPorts.exe "out/RustPorts-$version-portable.exe"
-          cd out && sha256sum *.exe > SHA256SUMS.txt && cat SHA256SUMS.txt
+          cd out && sha256sum *.exe > SHA256SUMS-windows.txt && cat SHA256SUMS-windows.txt
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
-          name: release
+          name: release-windows
+          path: out/
+          if-no-files-found: error
+
+  linux:
+    name: Paquets .deb et .rpm (Linux)
+    runs-on: ubuntu-latest
+    container: ubuntu:22.04@sha256:f8094bc50f643efc04935a4bc01e4050c7e117cfaefc6653c8215aa876f7762f   # comme ci.yml
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: Outils de construction
+        run: |
+          export DEBIAN_FRONTEND=noninteractive
+          apt-get update -qq
+          apt-get install -y -qq --no-install-recommends ca-certificates curl git file xz-utils build-essential pkg-config libwebkit2gtk-4.1-dev librsvg2-dev >/dev/null
+          curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --quiet --profile minimal
+          echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+          ref: ${{ env.TAG }}
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 22
+      - run: npm ci
+      - run: npm test
+      - run: cargo test --workspace
+      - run: npm run build
+      - name: Fichiers et empreintes SHA-256
+        run: |
+          version=$(node -p "require('./package.json').version")
+          mkdir -p out
+          cp target/release/bundle/deb/*.deb "out/RustPorts-$version-amd64.deb"
+          cp target/release/bundle/rpm/*.rpm "out/RustPorts-$version-x86_64.rpm"
+          cd out && sha256sum *.deb *.rpm > SHA256SUMS-linux.txt && cat SHA256SUMS-linux.txt
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: release-linux
           path: out/
           if-no-files-found: error
 
   publish:
     name: Ajout à la release
-    needs: build
+    needs: [windows, linux]
     runs-on: ubuntu-latest
     permissions:
       contents: write   # ajouter les fichiers à la release
@@ -75,7 +114,8 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh run download "$GITHUB_RUN_ID" --name release --dir out --repo "$GITHUB_REPOSITORY"
+          for f in windows linux; do gh run download "$GITHUB_RUN_ID" --name "release-$f" --dir out --repo "$GITHUB_REPOSITORY"; done
           cd out
+          cat SHA256SUMS-windows.txt SHA256SUMS-linux.txt > SHA256SUMS.txt
           sha256sum --check SHA256SUMS.txt
-          gh release upload "$TAG" ./*.exe SHA256SUMS.txt --clobber --repo "$GITHUB_REPOSITORY"
+          gh release upload "$TAG" ./*.exe ./*.deb ./*.rpm SHA256SUMS.txt --clobber --repo "$GITHUB_REPOSITORY"

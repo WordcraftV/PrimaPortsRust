@@ -7,6 +7,7 @@ data/
 
 # Outils locaux
 .claude/
+__pycache__/
 
 # Système
 Thumbs.db

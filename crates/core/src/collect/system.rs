@@ -1,6 +1,8 @@
 //! Écrans, batterie, réseau filaire, disques et volumes, ordinateur : lus directement auprès de Windows
 //! (sans WMI, bien plus rapide et sans service à réveiller).
 use crate::decode::{cycles, merge_batteries, Mode};
+pub use crate::live::{NetSample, PowerNow, Wifi};
+use crate::names::fingerprint;
 use crate::win::{from_wide, i32_at, multi_wide, u32_at, u64_at, wide, DevInfo, Handle, Key};
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -29,16 +31,6 @@ pub struct Target {
     /// Écran allumé dans le bureau : nom Windows (« \\\\.\\DISPLAY2 ») et affichage en cours
     pub gdi: Option<String>,
     pub mode: Option<Mode>,
-}
-
-/// Empreinte FNV-1a 64 bits (12 caractères hexadécimaux)
-pub fn fingerprint(text: &str) -> String {
-    let mut h: u64 = 0xcbf2_9ce4_8422_2325;
-    for b in text.to_lowercase().bytes() {
-        h ^= b as u64;
-        h = h.wrapping_mul(0x0100_0000_01b3);
-    }
-    format!("{:012x}", h & 0xFFFF_FFFF_FFFF)
 }
 
 /// Écrans branchés (actifs ou non dans le bureau) et leur type de liaison
@@ -211,18 +203,6 @@ pub fn is_laptop() -> bool {
     unsafe { GetPwrCapabilities(&mut caps) && caps.LidPresent }
 }
 
-/// Relevé instantané de l'alimentation : sert à mesurer la consommation d'un écran (une lecture par seconde,
-/// seulement pendant la mesure demandée par l'utilisateur)
-#[derive(serde::Serialize, Clone, Debug)]
-#[serde(rename_all = "camelCase")]
-pub struct PowerNow {
-    #[serde(rename = "onAC")]
-    pub on_ac: bool,
-    pub has_battery: bool,
-    /// Consommation du PC sur batterie (W)
-    pub draw_w: Option<f64>,
-}
-
 pub fn power_now() -> PowerNow {
     let sp = system_power();
     let on_ac = sp.ACLineStatus == 1;
@@ -344,21 +324,6 @@ fn wifi_permitted() -> bool {
     !wifi_needs_location() || WIFI_ASKED.load(Ordering::Relaxed) || location_allowed()
 }
 
-/// Connexion Wi‑Fi en cours (API Wi‑Fi de Windows)
-#[derive(Clone, Default, Debug)]
-pub struct Wifi {
-    pub ssid: String,
-    /// Qualité du signal, 0 à 100
-    pub signal: u32,
-    /// Norme : 4 (802.11n), 5 (ac), 6 (ax), 7 (be) ; 0 si plus ancienne
-    pub generation: u32,
-    pub channel: u32,
-    /// Fréquence centrale du canal, en MHz
-    pub mhz: u32,
-    pub rx_mbps: f64,
-    pub tx_mbps: f64,
-}
-
 fn guid_string(g: &windows_sys::core::GUID) -> String {
     format!(
         "{{{:08X}-{:04X}-{:04X}-{:02X}{:02X}-{:02X}{:02X}{:02X}{:02X}{:02X}{:02X}}}",
@@ -433,19 +398,6 @@ pub fn network_adapters() -> Vec<Adapter> {
         FreeMibTable(table as *const _);
     }
     out
-}
-
-/// Relevé instantané d'une connexion : octets reçus et envoyés depuis son activation, vitesse de liaison,
-/// signal Wi‑Fi. L'interface en déduit le débit d'une seconde à l'autre.
-#[derive(serde::Serialize, Clone, Debug)]
-#[serde(rename_all = "camelCase")]
-pub struct NetSample {
-    pub id: String,
-    pub rx: u64,
-    pub tx: u64,
-    pub link_mbps: f64,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub signal: Option<u32>,
 }
 
 /// Compteurs de toutes les connexions actives (une lecture de table, plus le signal Wi‑Fi : quelques millisecondes)

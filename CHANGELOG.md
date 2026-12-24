@@ -1,5 +1,13 @@
 # Journal des changements
 
+## 2.7.0 — RustPorts arrive sous Linux
+
+- **Version Linux** : paquets `.deb` (Ubuntu, Linux Mint, Debian) et `.rpm` (Fedora). Mêmes fonctions et même interface que sous Windows : prises, appareils, écrans, stations d'accueil, réseau en direct, batterie, conseils, alerte de clavier inconnu, éjection depuis l'icône. Aucun droit administrateur.
+- **Ce que Linux donne en plus**, sur beaucoup de portables récents : la puissance du chargeur USB‑C, la prise où il est branché, et celle par où passe l'image d'un écran USB‑C. La pile d'une souris ou d'un clavier sans fil s'affiche aussi, quand son récepteur la connaît.
+- **Bureau sans icônes près de l'horloge** (GNOME sans extension) : RustPorts le dit à la première fermeture, se rouvre depuis le menu des applications et se quitte par le menu **…**.
+- **Hors ligne, là aussi** : à chaque version, un contrôle automatique vérifie que pas un paquet ne sort du PC. Dans un PC virtuel, il branche un clavier, une clé USB et un chargeur, éjecte la clé et mesure la mémoire.
+- **PC sans batterie** (Windows et Linux) : le panneau Alimentation ne parle plus de « batterie pleine » ni de débrancher le chargeur.
+
 ## 2.6.0 — PrimaPorts devient RustPorts
 
 - **Nouveau nom** : la version Rust s'appelle maintenant RustPorts. PrimaPorts reste le nom de la version d'origine, construite avec Electron.

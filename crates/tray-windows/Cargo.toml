@@ -1,0 +1,11 @@
+[package]
+name = "rustports-tray-windows"
+description = "RustPorts : active l'icône près de l'horloge de Tauri, sous Windows seulement"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+# Cette option pourrait être dans `src-tauri/Cargo.toml`. Mais l'outil de Tauri la lirait aussi pour Linux, et ajouterait aux
+# paquets .deb et .rpm une bibliothèque dont RustPorts ne se sert pas (son icône Linux est écrite en Rust).
+[target.'cfg(windows)'.dependencies]
+tauri = { version = "2", default-features = false, features = ["tray-icon"] }

@@ -1,5 +1,6 @@
-//! Textes affichés hors de la fenêtre : menu de l'icône près de l'horloge et notifications Windows.
-//! Ils sont repris tels quels de `ui/i18n.js` (un test de `npm test` vérifie qu'ils restent identiques).
+//! Textes affichés hors de la fenêtre : menu de l'icône près de l'horloge et notifications.
+//! Ils sont repris tels quels de `ui/i18n.js` (un test de `npm test` vérifie qu'ils restent identiques), y compris ceux
+//! qui changent sous Linux (clés « …@linux »).
 use crate::engine::Engine;
 use crate::model::{Advice, Device, Port, Snapshot};
 
@@ -7,12 +8,14 @@ use crate::model::{Advice, Device, Port, Snapshot};
 pub const STRINGS: &[(&str, &str, &str)] = &[
     ("tray.open", "Ouvrir {product}", "Open {product}"),
     ("tray.refresh", "Réanalyser", "Rescan"),
-    ("tray.login", "Lancer au démarrage de Windows", "Start with Windows"),
+    ("tray.login", "Lancer au démarrage de {os}", "Start with {os}"),
+    ("tray.login@linux", "Lancer au démarrage du PC", "Start when I log in"),
     ("tray.quit", "Quitter", "Quit"),
     ("tray.tooltip", "{product} — {n} port actif", "{product} — {n} active port"),
     ("tray.tooltipMany", "{product} — {n} ports actifs", "{product} — {n} active ports"),
     ("notif.stillRunning", "{product} reste actif", "{product} is still running"),
     ("notif.stillRunningBody", "Il continue de surveiller vos ports depuis la zone de notification.", "It keeps watching your ports from the notification area."),
+    ("notif.stillRunningNoTray", "Il continue de surveiller vos ports. Pour rouvrir sa fenêtre, relancez {product} depuis le menu des applications.", "It keeps watching your ports. To open its window again, start {product} from the applications menu."),
     (
         "start.former",
         "PrimaPorts est encore ouvert. Quittez‑le : clic droit sur son icône près de l’horloge, puis « Quitter ». Cliquez ensuite sur OK : {product} reprendra vos réglages, votre activité et votre schéma du PC.",
@@ -21,6 +24,8 @@ pub const STRINGS: &[(&str, &str, &str)] = &[
     ("ev.added", "Branché", "Plugged in"),
     ("ev.removed", "Débranché", "Unplugged"),
     ("name.charger", "Chargeur secteur", "AC charger"),
+    ("name.jackOut", "Casque ou enceintes", "Headphones or speakers"),
+    ("name.jackIn", "Micro", "Microphone"),
     ("name.dock", "Station d’accueil USB‑C", "USB‑C dock"),
     ("name.usbTether", "Partage de connexion du téléphone (USB)", "Phone tethering (USB)"),
     ("name.dockUsb", "Station d’accueil USB", "USB dock"),
@@ -47,7 +52,9 @@ pub const STRINGS: &[(&str, &str, &str)] = &[
     ("adv.speed.better", "À brancher plutôt sur la prise {port}.", "Better plug it into port {port}."),
     ("adv.screen", "Écran sous-employé", "Display below its best"),
     ("adv.screen.size", "{name} affiche {now} alors que sa définition d’origine est {best} : l’image est moins nette. À régler dans Paramètres → Système → Affichage.", "{name} shows {now} although its native resolution is {best}: the picture is less sharp. Change it in Settings → System → Display."),
+    ("adv.screen.size@linux", "{name} affiche {now} alors que sa définition d’origine est {best} : l’image est moins nette. À changer dans les réglages d’affichage du bureau.", "{name} shows {now} although its native resolution is {best}: the picture is less sharp. Change it in the display settings of your desktop."),
     ("adv.screen.hz", "{name} tourne à {now} alors qu’il peut monter à {best} à cette définition. À régler dans Paramètres → Système → Affichage → Affichage avancé.", "{name} runs at {now} although it can reach {best} at this resolution. Change it in Settings → System → Display → Advanced display."),
+    ("adv.screen.hz@linux", "{name} tourne à {now} alors qu’il peut monter à {best} à cette définition. À changer dans les réglages d’affichage du bureau.", "{name} runs at {now} although it can reach {best} at this resolution. Change it in the display settings of your desktop."),
     ("tray.eject", "Éjecter {name}", "Eject {name}"),
     ("ev.loose", "Déconnexions à répétition", "Keeps disconnecting"),
     ("ej.ok", "Peut être débranché", "Safe to unplug"),
@@ -56,7 +63,7 @@ pub const STRINGS: &[(&str, &str, &str)] = &[
     ("ej.busyApp", "{app} utilise encore ce disque. Fermez-le puis réessayez.", "{app} is still using this drive. Close it and try again."),
     ("ej.busyAny", "Un programme utilise encore ce disque. Fermez les fichiers ouverts puis réessayez.", "A program is still using this drive. Close any open files and try again."),
     ("ej.gone", "Le disque est déjà débranché.", "The drive is already unplugged."),
-    ("ej.failed", "Windows refuse d’éjecter ce disque pour le moment.", "Windows refuses to eject this drive for now."),
+    ("ej.failed", "{os} refuse d’éjecter ce disque pour le moment.", "{os} refuses to eject this drive for now."),
     ("adv.charger", "Chargeur trop faible", "Charger too weak"),
     ("adv.charger.text", "La batterie se vide d’environ {w} W alors que le PC est branché. Essayez le chargeur d’origine ou un plus puissant, un autre câble ou une autre prise. C’est normal si vous avez limité la charge de la batterie.", "The battery is losing about {w} W although the PC is plugged in. Try the original charger or a more powerful one, another cable or another port. This is normal if you have limited the battery charge."),
     ("adv.loose", "Déconnexions à répétition", "Keeps disconnecting"),
@@ -97,21 +104,21 @@ impl Lang {
 
 pub struct Text {
     pub lang: Lang,
+    /// Système nommé dans les textes (« Windows », « Linux »)
+    pub os: &'static str,
 }
 
 impl Text {
     pub fn new(lang: Lang) -> Self {
-        Text { lang }
+        Text { lang, os: crate::OS }
     }
 
-    /// Texte d'une clé, avec ses paramètres `{nom}` remplacés ; `{product}` est le nom de l'application
+    /// Texte d'une clé, avec ses paramètres `{nom}` remplacés ; `{product}` est le nom de l'application, `{os}` le système
     pub fn t(&self, key: &str, params: &[(&str, String)]) -> String {
-        let s = STRINGS
-            .iter()
-            .find(|(k, _, _)| *k == key)
-            .map(|(_, fr, en)| if self.lang == Lang::Fr { *fr } else { *en })
-            .unwrap_or(key);
-        let mut out = s.replace("{product}", crate::PRODUCT);
+        let row = |wanted: &str| STRINGS.iter().find(|(k, _, _)| *k == wanted);
+        let own = if self.os == "Linux" { row(&format!("{key}@linux")) } else { None };
+        let s = own.or_else(|| row(key)).map(|(_, fr, en)| if self.lang == Lang::Fr { *fr } else { *en }).unwrap_or(key);
+        let mut out = s.replace("{product}", crate::PRODUCT).replace("{os}", self.os);
         for (k, v) in params {
             out = out.replace(&format!("{{{k}}}"), v);
         }
@@ -147,6 +154,7 @@ impl Text {
         match kind {
             "usb-c" => format!("USB‑C{num}"),
             "usb-a" => format!("{}{num}", if usb3 { "USB‑A 3" } else { "USB‑A 2.0" }),
+            "usb" => format!("{}{num}", if usb3 { "USB 3" } else { "USB 2.0" }),
             "hdmi" => "HDMI".into(),
             "dp" => "DisplayPort".into(),
             "dvi" => "DVI".into(),
@@ -188,7 +196,7 @@ impl Text {
             other => self.t(&format!("port.{other}"), &[]),
         }
     }
-    /// Surnom, sinon nom traduit (chargeur…), sinon nom donné par Windows
+    /// Surnom, sinon nom traduit (chargeur…), sinon nom donné par le système
     pub fn device_name(&self, d: &Device) -> String {
         if let Some(a) = &d.alias {
             return a.clone();
@@ -226,8 +234,7 @@ impl Text {
                 if !letters.is_empty() {
                     name.push_str(&format!(" ({})", letters.join(" ")));
                 }
-                // Dans un menu Windows, « & » souligne la lettre suivante : doublé, il s'affiche tel quel
-                (d.id.clone(), self.t("tray.eject", &[("name", name)]).replace('&', "&&"))
+                (d.id.clone(), self.t("tray.eject", &[("name", name)]))
             })
             .collect()
     }

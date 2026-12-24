@@ -1,0 +1,15 @@
+[Desktop Entry]
+Type=Application
+Name={{name}}
+GenericName=Connected devices
+GenericName[fr]=Appareils branchés
+Comment=Your PC's active ports, in real time
+Comment[fr]=Les ports actifs du PC, en temps réel
+Exec={{exec}}
+Icon={{icon}}
+Terminal=false
+Categories=System;Monitor;
+Keywords=USB;ports;devices;dock;charger;battery;eject;
+Keywords[fr]=USB;prises;ports;appareils;station;chargeur;batterie;éjecter;
+StartupWMClass={{exec}}
+StartupNotify=true

@@ -1,10 +1,10 @@
 //! RustPorts — application de bureau (Tauri 2 + cœur Rust).
 //!
 //! Pour consommer le moins possible :
-//! - aucun PowerShell, aucune requête WMI : la collecte appelle directement Windows (quelques dizaines de ms) ;
-//! - aucune analyse à intervalle court : Windows signale lui-même chaque branchement ;
+//! - aucun programme lancé : la collecte interroge directement Windows ou le noyau Linux (quelques dizaines de ms) ;
+//! - aucune analyse à intervalle court : le système signale lui-même chaque branchement ;
 //! - fenêtre cachée = fenêtre détruite au bout de 30 s : il ne reste que ce petit programme près de l'horloge,
-//!   le moteur web (WebView2) n'est relancé qu'à la réouverture.
+//!   le moteur web (WebView2, WebKitGTK) n'est relancé qu'à la réouverture.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod commands;
@@ -34,7 +34,7 @@ impl Shared {
     pub fn lang(&self) -> Lang {
         self.text.lock().unwrap().lang
     }
-    /// Langue effective : réglage explicite, sinon celle de Windows
+    /// Langue effective : réglage explicite, sinon celle du système
     pub fn apply_lang(&self) {
         let pref = self.engine.lock().unwrap().settings.lang.clone();
         *self.text.lock().unwrap() = Text::new(Lang::resolve(&pref, &os::locale()));
@@ -44,22 +44,23 @@ impl Shared {
 pub type SharedState = Arc<Shared>;
 
 fn main() {
-    os::system_libraries_only(); // avant tout le reste
+    os::prepare(); // avant tout le reste
     let start_hidden = std::env::args().any(|a| a == "--hidden");
     let context = tauri::generate_context!();
     let Some((dir, note)) = os::data_dir(&context.config().identifier, start_hidden) else { return };
     let clean = log::start(&dir);
 
-    tauri::Builder::default()
-        // Une seule instance : relancer RustPorts affiche la fenêtre existante
-        .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| window::show(app)))
+    // Une seule instance : relancer RustPorts affiche la fenêtre existante
+    let builder = tauri::Builder::default().plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| window::show(app)));
+    #[cfg(windows)] // sous Linux, au premier besoin seulement (voir `commands::apply_shortcut`)
+    let builder = builder.plugin(tauri_plugin_global_shortcut::Builder::new().build());
+    builder
         .plugin(tauri_plugin_notification::init())
-        .plugin(tauri_plugin_global_shortcut::Builder::new().build())
         .plugin(tauri_plugin_dialog::init())
         .setup(move |app| {
-            log::write(&format!("démarrage {} · Windows {}{}", app.package_info().version, os::windows_build(), if start_hidden { " · caché" } else { "" }));
+            log::write(&format!("démarrage {} · {}{}", app.package_info().version, os::version(), if start_hidden { " · caché" } else { "" }));
             if !clean {
-                log::write("la session précédente ne s'est pas terminée normalement (plantage, processus arrêté ou extinction de Windows)");
+                log::write("la session précédente ne s'est pas terminée normalement (plantage, processus arrêté ou extinction du PC)");
             }
             if let Some(n) = note {
                 log::write(n);
@@ -108,6 +109,7 @@ fn main() {
             commands::window_action,
             commands::set_zoom,
             commands::diagnostic_log,
+            commands::quit,
         ])
         .build(context)
         .expect("RustPorts n'a pas pu démarrer")

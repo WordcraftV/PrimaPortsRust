@@ -133,3 +133,117 @@ jobs:
         run: |
           $before = if (Test-Path avant) { (Get-ChildItem avant -Recurse -Filter *portable.exe).FullName }
           ./tools/check-portable.ps1 -Exe (Get-ChildItem out/*portable.exe).FullName -Setup (Get-ChildItem out/*Setup*.exe).FullName -Control temoin/rustports-collect.exe -Previous $before
+
+  # ---------------------------------------------------------------- Linux
+  linux:
+    name: Tests et paquets (Linux)
+    runs-on: ubuntu-latest
+    # Construit sur le plus ancien système pris en charge : le programme marche alors sur tous les suivants
+    container: ubuntu:22.04@sha256:f8094bc50f643efc04935a4bc01e4050c7e117cfaefc6653c8215aa876f7762f
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: Outils de construction
+        run: |
+          export DEBIAN_FRONTEND=noninteractive
+          apt-get update -qq
+          apt-get install -y -qq --no-install-recommends ca-certificates curl git file xz-utils build-essential pkg-config libwebkit2gtk-4.1-dev librsvg2-dev >/dev/null
+          curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --quiet --profile minimal
+          echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 22
+          cache: npm
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+      - run: npm ci
+      - run: npm test
+      - name: Tests Rust (cœur, collecteur Linux sur un faux PC, réglages)
+        run: cargo test --workspace -- --nocapture
+      - run: npm run build
+      - name: Fichiers produits
+        run: |
+          v=$(node -p "require('./package.json').version")
+          mkdir -p out interne
+          cp target/release/bundle/deb/*.deb "out/RustPorts-$v-amd64.deb"
+          cp target/release/bundle/rpm/*.rpm "out/RustPorts-$v-x86_64.rpm"
+          ls -la out target/release/RustPorts
+          cargo build --release -p rustports-core --bin rustports-collect
+          cp target/release/rustports-collect interne/
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: RustPorts-linux
+          path: out/*
+          if-no-files-found: error
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: interne-linux
+          path: interne/*
+          retention-days: 1
+          if-no-files-found: error
+
+  # Le paquet que l'on télécharge, installé puis utilisé dans un PC virtuel où l'on branche de vrais appareils
+  linux-usage:
+    name: Comme un utilisateur (Linux, PC virtuel)
+    needs: linux
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      actions: read   # relire les fichiers construits
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - name: Installation du paquet, et de quoi faire un PC virtuel
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh run download "$GITHUB_RUN_ID" --name RustPorts-linux --dir out --repo "$GITHUB_REPOSITORY"
+          gh run download "$GITHUB_RUN_ID" --name interne-linux --dir interne --repo "$GITHUB_REPOSITORY"
+          sudo apt-get update -qq
+          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends ./out/*.deb qemu-system-x86 busybox-static cpio zstd kmod dosfstools \
+            xvfb xdotool imagemagick udisks2 polkitd dbus python3-dbus python3-gi desktop-file-utils iproute2 >/dev/null
+          k=$(apt-cache depends linux-image-generic-hwe-24.04 | sed -n 's/.*Depends: linux-image-\([0-9].*-generic\)$/\1/p' | head -1)
+          mkdir -p noyau/paquets && cd noyau/paquets
+          apt-get download -qq "linux-image-$k" "linux-modules-$k"
+          for d in *.deb; do dpkg-deb -x "$d" ..; done
+      - name: Fenêtre, icône, branchements, éjection, démarrage, hors ligne, mémoire
+        run: sudo -E python3 tools/check-linux.py --noyau noyau --collecteur interne/rustports-collect --images images
+      - if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: interne-images-linux
+          path: images/
+          retention-days: 7
+
+  linux-installation:
+    name: S’installe sur ${{ matrix.systeme }}
+    needs: linux
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      actions: read
+    strategy:
+      fail-fast: false
+      matrix:
+        systeme: ['ubuntu:22.04', 'debian:12', 'debian:13', 'fedora:latest']
+    steps:
+      - name: Installation, et bibliothèques toutes trouvées
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SYSTEME: ${{ matrix.systeme }}
+        run: |
+          gh run download "$GITHUB_RUN_ID" --name RustPorts-linux --dir out --repo "$GITHUB_REPOSITORY"
+          docker run --rm -v "$PWD/out:/out:ro" "$SYSTEME" sh -ec '
+            if command -v apt-get >/dev/null; then
+              apt-get update -qq; DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends /out/*.deb >/dev/null
+            else
+              dnf install -y -q --setopt=install_weak_deps=False /out/*.rpm >/dev/null
+            fi
+            . /etc/os-release; echo "$PRETTY_NAME : installé"
+            # Bibliothèque ou fonction absente : le programme ne se lancerait pas
+            if ldd -r /usr/bin/RustPorts 2>&1 | grep -E "not found|undefined"; then exit 1; fi
+            test -f /usr/share/applications/RustPorts.desktop'

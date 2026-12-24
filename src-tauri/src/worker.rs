@@ -1,19 +1,18 @@
-//! Fil de collecte : il dort tant que Windows ne signale rien.
+//! Fil de collecte : il dort tant que le système ne signale rien.
 //! - un événement (branchement, secteur, réseau, jack) programme une collecte 0,8 s plus tard, pour regrouper les
 //!   rafales (un appareil USB crée souvent plusieurs interfaces d'un coup) ;
-//! - après un changement d'alimentation, Windows met quelques secondes à mesurer la puissance : seconde collecte à 8 s ;
+//! - après un changement d'alimentation, la batterie met quelques secondes à mesurer la puissance : seconde collecte à 8 s ;
 //! - filet de sécurité (Bluetooth, batterie) : une collecte toutes les 30 s fenêtre ouverte, toutes les 5 min sinon.
 use crate::{tray, window, SharedState};
-use rustports_core::log;
+use rustports_core::collect::{self, Collector};
+use rustports_core::live::{Change, EjectResult};
 use rustports_core::model::{Advice, Snapshot};
+use rustports_core::{log, watch};
 use serde_json::Value;
 use std::sync::mpsc::{channel, Receiver, RecvTimeoutError, Sender};
 use std::time::{Duration, Instant};
 use tauri::{AppHandle, Emitter, Manager};
 use tauri_plugin_notification::NotificationExt;
-
-#[cfg(windows)]
-use rustports_core::{collect::Collector, watch, win};
 
 const DEBOUNCE: Duration = Duration::from_millis(800);
 const POWER_SETTLE: Duration = Duration::from_secs(8);
@@ -21,19 +20,12 @@ const TICK_VISIBLE: Duration = Duration::from_secs(30);
 const TICK_HIDDEN: Duration = Duration::from_secs(300);
 const SLOW: Duration = Duration::from_secs(3);
 
-#[derive(Clone, Debug, serde::Serialize)]
-pub struct EjectResult {
-    pub ok: bool,
-    pub code: u32,
-    pub veto: i32,
-    #[serde(rename = "vetoName")]
-    pub veto_name: String,
-}
-
 enum Req {
     Now(Option<Sender<Result<Snapshot, String>>>),
     Changed { power: bool },
     Eject(String, Sender<EjectResult>),
+    /// Éjection menée sur un autre fil (Linux)
+    Ejected(String, EjectResult),
 }
 
 pub struct Worker {
@@ -43,13 +35,10 @@ pub struct Worker {
 impl Worker {
     pub fn start(app: AppHandle) -> Worker {
         let (tx, rx) = channel();
-        #[cfg(windows)]
-        {
-            let w = tx.clone();
-            watch::start(move |c| {
-                let _ = w.send(Req::Changed { power: c == watch::Change::Power });
-            });
-        }
+        let w = tx.clone();
+        watch::start(move |c| {
+            let _ = w.send(Req::Changed { power: c == Change::Power });
+        });
         std::thread::Builder::new()
             .name("rustports-collect".into())
             .spawn(move || run(app, rx))
@@ -71,47 +60,21 @@ impl Worker {
 
     /// Éjecte l'appareil USB indiqué (identifiant venu du collecteur, jamais de l'interface)
     pub fn eject(&self, target: String) -> Result<EjectResult, String> {
+        // Linux attend que tout soit écrit sur la clé, parfois plusieurs minutes : la collecte continue pendant ce temps.
+        // Windows répond tout de suite, et refuserait si une collecte lisait le disque au même moment : chacun son tour.
+        if cfg!(target_os = "linux") {
+            let r = collect::eject(&target);
+            let _ = self.tx.send(Req::Ejected(target, r.clone()));
+            return Ok(r);
+        }
         let (tx, rx) = channel();
         self.tx.send(Req::Eject(target, tx)).map_err(|_| "collector-stopped".to_string())?;
         rx.recv_timeout(Duration::from_secs(30)).map_err(|_| "collector-timeout".to_string())
     }
 }
 
-#[cfg(windows)]
-fn do_eject(target: &str) -> EjectResult {
-    let r = win::eject(target);
-    EjectResult { ok: r.ok, code: r.code, veto: r.veto, veto_name: r.veto_name }
-}
-#[cfg(not(windows))]
-fn do_eject(_: &str) -> EjectResult {
-    EjectResult { ok: false, code: 13, veto: 0, veto_name: String::new() }
-}
-
-#[cfg(windows)]
-struct Source(Collector);
-#[cfg(windows)]
-impl Source {
-    fn new() -> Self {
-        Source(Collector::new())
-    }
-    fn collect(&mut self) -> Snapshot {
-        self.0.collect()
-    }
-}
-#[cfg(not(windows))]
-struct Source;
-#[cfg(not(windows))]
-impl Source {
-    fn new() -> Self {
-        Source
-    }
-    fn collect(&mut self) -> Snapshot {
-        Snapshot { generated_at: rustports_core::model::now_iso(), ..Default::default() }
-    }
-}
-
 fn run(app: AppHandle, rx: Receiver<Req>) {
-    let mut source = Source::new();
+    let mut source = Collector::new();
     let mut waiters: Vec<Sender<Result<Snapshot, String>>> = Vec::new();
     let mut due: Option<Instant> = None;
     let mut recheck: Option<Instant> = None;
@@ -146,17 +109,11 @@ fn run(app: AppHandle, rx: Receiver<Req>) {
                     }
                 }
                 Req::Eject(target, reply) => {
-                    let r = do_eject(&target);
-                    log::write(&format!("éjection : code {}, refus {}", r.code, r.veto));
-                    // Le disque disparaît : on n'attend pas l'événement Windows pour mettre l'affichage à jour
-                    if r.ok {
-                        due = Some(Instant::now() + Duration::from_millis(600));
-                        if let Some(s) = app.try_state::<SharedState>() {
-                            s.engine.lock().unwrap().ejected(&target);
-                        }
-                    }
+                    let r = collect::eject(&target);
+                    note_ejected(&app, &target, &r, &mut due);
                     let _ = reply.send(r);
                 }
+                Req::Ejected(target, r) => note_ejected(&app, &target, &r, &mut due),
             }
         }
         let t = Instant::now();
@@ -168,8 +125,7 @@ fn run(app: AppHandle, rx: Receiver<Req>) {
             recheck = None;
         }
         due = None;
-        #[cfg(windows)]
-        rustports_core::collect::system::want_wifi_details(window::get(&app).is_some() && !window::minimized(&app));
+        collect::system::want_wifi_details(window::get(&app).is_some() && !window::minimized(&app));
         let snap = source.collect();
         last = Some(Instant::now());
         // Au journal : seulement ce qui change, ou une collecte anormalement longue
@@ -179,6 +135,17 @@ fn run(app: AppHandle, rx: Receiver<Req>) {
             counts = Some(seen);
         }
         publish(&app, snap, &mut waiters);
+    }
+}
+
+/// Après une éjection réussie, le disque disparaît : on n'attend pas l'annonce du système pour mettre l'affichage à jour
+fn note_ejected(app: &AppHandle, target: &str, r: &EjectResult, due: &mut Option<Instant>) {
+    log::write(&format!("éjection : code {}, refus {}", r.code, r.veto));
+    if r.ok {
+        *due = Some(Instant::now() + Duration::from_millis(600));
+        if let Some(s) = app.try_state::<SharedState>() {
+            s.engine.lock().unwrap().ejected(target);
+        }
     }
 }
 
@@ -204,7 +171,7 @@ fn publish(app: &AppHandle, snap: Snapshot, waiters: &mut Vec<Sender<Result<Snap
         let _ = w.send(Ok(snapshot.clone()));
     }
     tray::update(app, snapshot.devices.len());
-    // Notification Windows quand la fenêtre n'est pas sous les yeux
+    // Notification du système quand la fenêtre n'est pas sous les yeux
     if !(news.events.is_empty() && news.alerts.is_empty()) && !window::foreground(app) {
         notify_news(app, &shared, &snapshot, &news);
     }

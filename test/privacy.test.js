@@ -130,3 +130,18 @@ test('nom du réseau Wi‑Fi retiré des exports anonymes', () => {
   const snap = { ports: [], devices: [{ id: 'NET:{W}', category: 'network', connection: 'wifi', info: [['ssid', 'Livebox-Dupont'], ['signal', 80], ['mac', 'AA:BB']] }] };
   assert.deepEqual(anonymize(snap).devices[0].info, [['signal', 80]]);
 });
+
+test('sous Linux : noms de volumes, prises et interfaces réseau ne trahissent rien', () => {
+  const a = anonymize({
+    computer: { name: 'pc-de-jean' }, power: { onAC: true, chargerPort: '0000:00:14.0|h2' },
+    ports: [{ id: '0000:00:14.0|h2', type: 'usb-c', deviceId: 'POWER:AC' }],
+    devices: [
+      { id: 'USB\\VID_0781&PID_5588\\4C530001', name: 'SanDisk', category: 'storage', connection: 'usb', tags: [], info: [['volume', { letter: 'Photos de Jean', label: null, fs: 'exFAT', size: 1, free: 1 }]] },
+      { id: 'NET:abc', name: 'Realtek', category: 'network', connection: 'ethernet-usb', tags: [], info: [['iface', 'enx3c18a0112233']] },
+    ],
+    diagnostic: { lanes: [{ hub: '0000:00:14.0 usb1', port: 2 }], displays: [], typec: [{ name: 'port0', partner: true }], outputs: ['card1-DP-1 connected'], jacks: ['Headphone Jack on'], secret: 'Jean' },
+  });
+  assert.ok(!/jean|4C530001|3c18a0/i.test(JSON.stringify(a)), JSON.stringify(a));
+  assert.equal(a.power.chargerPort, a.ports[0].id);
+  assert.deepEqual([a.diagnostic.typec[0].name, a.diagnostic.outputs[0], a.diagnostic.jacks[0]], ['port0', 'card1-DP-1 connected', 'Headphone Jack on']);
+});
