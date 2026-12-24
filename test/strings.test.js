@@ -25,7 +25,7 @@ test('le nom de l’application est le même partout', () => {
   assert.ok(conf.identifier.endsWith('.' + name.toLowerCase()), conf.identifier);
   assert.equal(JSON.parse(read('package.json')).productName, name);
   assert.ok(read('crates', 'core', 'src', 'lib.rs').includes(`PRODUCT: &str = "${name}"`));
-  assert.ok(read('src-tauri', 'Cargo.toml').includes(`[[bin]]\nname = "${name}"`));
+  assert.match(read('src-tauri', 'Cargo.toml'), new RegExp(`\\[\\[bin\\]\\]\\s+name = "${name}"`));   // \s : fins de ligne de Windows comprises
   const html = read('ui', 'index.html');
   assert.ok(html.includes(`<title>${name}</title>`) && html.includes(`<strong>${name}</strong>`));
   // Dans les textes affichés, seul le nom de l’ancienne version reste écrit en toutes lettres
