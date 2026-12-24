@@ -41,7 +41,11 @@ fn autostart() -> PathBuf {
 }
 /// Programme à lancer : celui-ci, ou l'AppImage qui le contient
 fn program() -> PathBuf {
-    var("APPIMAGE").map(PathBuf::from).or_else(|| std::env::current_exe().ok()).unwrap_or_default()
+    var("APPIMAGE").map(PathBuf::from).or_else(|| std::env::current_exe().ok().map(|p| installed(&p))).unwrap_or_default()
+}
+/// Paquet mis à jour pendant que RustPorts tourne : Linux marque l'ancien programme « (deleted) ». Le nouveau est au même endroit
+fn installed(running: &Path) -> PathBuf {
+    running.to_str().and_then(|p| p.strip_suffix(" (deleted)")).map_or(running.into(), PathBuf::from)
 }
 /// Ligne « Exec » d'un fichier .desktop : les caractères que le bureau interpréterait sont protégés
 fn exec_line(program: &Path) -> String {
@@ -128,5 +132,7 @@ mod tests {
         assert_eq!(exec_line(Path::new("/usr/bin/RustPorts")), "Exec=\"/usr/bin/RustPorts\" --hidden");
         assert_eq!(exec_line(Path::new(r#"/home/a b/100%/$x`"\"#)), r#"Exec="/home/a b/100%%/\\$x\\`\\"\\\\" --hidden"#);
         assert!(autostart_entry(Path::new("/x")).starts_with("[Desktop Entry]\nType=Application\nName=RustPorts\nExec="));
+        assert_eq!(installed(Path::new("/usr/bin/RustPorts (deleted)")), Path::new("/usr/bin/RustPorts"), "paquet mis à jour entre-temps");
+        assert_eq!(installed(Path::new("/opt/RustPorts")), Path::new("/opt/RustPorts"));
     }
 }

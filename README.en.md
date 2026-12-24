@@ -95,6 +95,13 @@ sudo dnf install ./RustPorts-*.rpm
 
 **No tray icon?** GNOME only shows tray icons with the *AppIndicator* extension (already enabled on Ubuntu; on Fedora: `sudo dnf install gnome-shell-extension-appindicator`, then enable it in *Extensions* after logging back in). RustPorts works without it: start it again from the applications menu to reopen its window, and quit it from the **…** menu.
 
+**Uninstalling:** `sudo apt remove rust-ports` or `sudo dnf remove rust-ports`. To erase your settings too, delete `~/.config/RustPorts` and `~/.local/share/io.github.wordcraftv.rustports`.
+
+<div align="center">
+  <img src="docs/screenshot-en-linux.png" alt="RustPorts in GNOME: ports, devices, power, and the tray icon" width="88%">
+  <br><sub>RustPorts in GNOME, Ubuntu's desktop (sample devices).</sub>
+</div>
+
 ## Usage
 
 | Action | How |

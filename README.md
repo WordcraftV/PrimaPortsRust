@@ -97,6 +97,13 @@ sudo dnf install ./RustPorts-*.rpm
 
 **Pas d'icône près de l'horloge ?** GNOME n'en affiche qu'avec l'extension *AppIndicator* (déjà active sur Ubuntu ; sur Fedora : `sudo dnf install gnome-shell-extension-appindicator`, puis activez-la dans *Extensions* après avoir rouvert votre session). Sans elle, RustPorts fonctionne quand même : relancez-le depuis le menu des applications pour rouvrir sa fenêtre, et quittez-le par le menu **…**.
 
+**Désinstaller :** `sudo apt remove rust-ports` ou `sudo dnf remove rust-ports`. Pour effacer aussi vos réglages, supprimez `~/.config/RustPorts` et `~/.local/share/io.github.wordcraftv.rustports`.
+
+<div align="center">
+  <img src="docs/screenshot-linux.png" alt="RustPorts dans GNOME : prises, appareils, alimentation, et l'icône près de l'horloge" width="88%">
+  <br><sub>RustPorts dans GNOME, le bureau d'Ubuntu (appareils d'exemple).</sub>
+</div>
+
 ## Utilisation
 
 | Action | Comment |

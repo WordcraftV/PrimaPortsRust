@@ -156,9 +156,7 @@ try:
     def ouverte():
         # Ce que fait le bureau quand on clique sur la clé
         attendre('volume ouvert', lambda: 'Mounted' in pc.session('udisksctl mount -b /dev/sda 2>&1'))
-        entree = attendre('« Éjecter » dans le menu', lambda: next((m for m in icone()['menu'] if 'jecter' in m), None))
-        exiger('PHOTOS' in entree, entree)
-        return entree
+        return attendre('« Éjecter … (PHOTOS) » dans le menu', lambda: next((m for m in icone()['menu'] if 'jecter' in m and 'PHOTOS' in m), None))
     etape('Clé ouverte : proposée à l’éjection, avec son nom', ouverte)
 
     def occupee():
