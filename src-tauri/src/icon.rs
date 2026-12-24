@@ -108,7 +108,7 @@ pub fn set(app: &AppHandle, pngs: Option<Pngs>) -> Result<(), String> {
 mod tests {
     #[test]
     fn base64() {
-        assert_eq!(super::base64("UHJpbWFQb3J0cw==").unwrap(), b"RustPorts");
+        assert_eq!(super::base64("UnVzdFBvcnRzIQ==").unwrap(), b"RustPorts!");
         assert_eq!(super::base64("YWI=").unwrap(), b"ab");
         assert!(super::base64("@@@@").is_none());
     }
