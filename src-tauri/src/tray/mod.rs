@@ -80,9 +80,9 @@ fn eject(app: &AppHandle, id: String) {
     std::thread::spawn(move || {
         let s = app.state::<SharedState>();
         let (name, target) = {
-            let e = s.engine.lock().unwrap();
+            let mut e = s.engine.lock().unwrap();
             let name = e.snapshot.as_ref().and_then(|s2| s2.device(&id)).map(|d| s.text.lock().unwrap().device_name(d)).unwrap_or_default();
-            (name, e.eject_target(&id))
+            (name, e.start_ejecting(&id))
         };
         // Code 13 : disque déjà parti ; sans réponse du système, refus sans raison connue
         let (ok, code, veto, veto_name) = match target.map(|t| s.worker.eject(t)) {

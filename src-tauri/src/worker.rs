@@ -143,9 +143,8 @@ fn note_ejected(app: &AppHandle, target: &str, r: &EjectResult, due: &mut Option
     log::write(&format!("éjection : code {}, refus {}", r.code, r.veto));
     if r.ok {
         *due = Some(Instant::now() + Duration::from_millis(600));
-        if let Some(s) = app.try_state::<SharedState>() {
-            s.engine.lock().unwrap().ejected(target);
-        }
+    } else if let Some(s) = app.try_state::<SharedState>() {
+        s.engine.lock().unwrap().ejection_refused(target);
     }
 }
 

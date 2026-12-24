@@ -142,6 +142,7 @@ const FAMILY: u16 = libc::GENL_ID_CTRL as u16;
 const GET_FAMILY: u8 = 3;
 const GET_INTERFACE: u8 = 5;
 const GET_STATION: u8 = 17;
+const GET_SCAN: u8 = 32;
 
 /// Discussion avec le Wi‑Fi du noyau, ouverte seulement s'il y a une carte à interroger
 #[derive(Default)]
@@ -171,9 +172,35 @@ impl Wlan {
     }
     fn connection(&self, index: u32) -> Option<Wifi> {
         let interface = self.interfaces.get(&index)?;
-        let stations = ask(&self.socket, &request(self.family, libc::NLM_F_DUMP as u16, GET_STATION, &attr(3, &index.to_ne_bytes())), true);
-        Some(wifi(interface, stations.first().and_then(|st| find(st, 21)).unwrap_or(&[])))
+        let list = |command| ask(&self.socket, &request(self.family, libc::NLM_F_DUMP as u16, command, &attr(3, &index.to_ne_bytes())), true);
+        let mut w = wifi(interface, list(GET_STATION).first().and_then(|st| find(st, 21)).unwrap_or(&[]));
+        // Beaucoup de noyaux récents ne donnent pas le nom du réseau avec l'interface quand un autre programme a mené la
+        // connexion (wpa_supplicant, sur la plupart des bureaux) : il est alors dans la liste des réseaux captés
+        if w.ssid.is_empty() {
+            w.ssid = joined(&list(GET_SCAN)).unwrap_or_default();
+        }
+        Some(w)
     }
+}
+
+/// Nom du réseau auquel on est connecté, parmi ceux que la carte a captés
+fn joined(networks: &[Vec<u8>]) -> Option<String> {
+    let status = |b: &[u8]| find(b, 9).map(|v| u32_at(v, 0));
+    let network = networks.iter().filter_map(|n| find(n, 47)).find(|b| status(b) == Some(1))?;
+    // Annonce du réseau : suite d'éléments (numéro, longueur, valeur) ; le nom porte le numéro 0
+    let mut elements = find(network, 6)?;
+    while let [kind, len, rest @ ..] = elements {
+        let value = rest.get(..*len as usize)?;
+        if *kind == 0 {
+            return Some(ssid(value));
+        }
+        elements = &rest[value.len()..];
+    }
+    None
+}
+/// Un réseau masqué annonce un nom vide, ou fait de zéros
+fn ssid(raw: &[u8]) -> String {
+    sysfs::clean(String::from_utf8_lossy(raw).trim_matches('\0'))
 }
 
 /// Réponse du noyau : l'interface (nom du réseau, fréquence) et le point d'accès (signal, vitesses)
@@ -185,7 +212,7 @@ fn wifi(interface: &[u8], station: &[u8]) -> Wifi {
     let mbps = |r: &[u8]| find(r, 5).map(|v| u32_at(v, 0)).or(find(r, 1).map(|v| u16_at(v, 0) as u32)).unwrap_or(0) as f64 / 10.0;
     let generation = |r: &[u8]| [(19u16, 7u32), (13, 6), (6, 5), (2, 4)].iter().find(|(a, _)| find(r, *a).is_some()).map_or(0, |(_, g)| *g);
     Wifi {
-        ssid: find(interface, 52).map(|v| sysfs::clean(&String::from_utf8_lossy(v))).unwrap_or_default(),
+        ssid: find(interface, 52).map(ssid).unwrap_or_default(),
         // Même échelle que Windows : -50 dBm et mieux valent 100 %, -100 dBm rien
         signal: dbm.map_or(0, |d| (2 * (d + 100)).clamp(0, 100) as u32),
         generation: generation(tx).max(generation(rx)),
@@ -218,6 +245,20 @@ mod tests {
         assert_eq!((w.ssid.as_str(), w.signal, w.generation, w.channel), ("Maison é", 78, 6, 37));
         assert_eq!((w.tx_mbps, w.rx_mbps), (2401.9, 1201.0));
         assert_eq!(wifi(&[], &[]), Wifi::default(), "réponse vide");
+    }
+
+    #[test]
+    fn nom_du_reseau_lu_parmi_les_reseaux_captes() {
+        let network = |name: &[u8], status: Option<u32>| {
+            let elements = [&[1, 2, 0x82, 0x84, 0, name.len() as u8][..], name, &[3, 1, 6]].concat();
+            [attr(3, &7u32.to_ne_bytes()), attr(47, &[attr(6, &elements), status.map_or(vec![], |s| attr(9, &s.to_ne_bytes()))].concat())].concat()
+        };
+        let list = [network(b"Voisin", None), network("Maison é".as_bytes(), Some(1)), network(b"Autre", Some(0))];
+        assert_eq!(joined(&list).as_deref(), Some("Maison é"));
+        assert_eq!(joined(&list[..1]), None, "connecté à aucun");
+        assert_eq!(joined(&[network(&[0; 6], Some(1))]).as_deref(), Some(""), "réseau masqué");
+        let cut = attr(47, &[attr(6, &[0, 200, b'x']), attr(9, &1u32.to_ne_bytes())].concat());
+        assert_eq!(joined(&[cut, vec![], vec![9; 5]]), None, "réponse abîmée");
     }
 
     #[test]

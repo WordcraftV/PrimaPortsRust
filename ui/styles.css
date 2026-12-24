@@ -52,6 +52,7 @@ svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width:
 .winctl button { width: 46px; border: 0; background: none; color: var(--ink-2); display: grid; place-items: center; }
 .winctl button:hover { background: var(--sunk); color: var(--ink); }
 .winctl button.close:hover { background: #c42b1c; color: #fff; }
+.winctl button.left:hover { background: none; color: var(--ink-2); }   /* souris partie avec la fenêtre (voir forgetHover) */
 .winctl svg { width: 16px; height: 16px; stroke-width: 1.4; }
 .menu-label { margin: 4px 10px 4px; font-size: 11.5px; color: var(--muted); text-transform: uppercase; letter-spacing: .05em; }
 .menu-pop hr { border: 0; border-top: 1px solid var(--line); margin: 6px 4px; }

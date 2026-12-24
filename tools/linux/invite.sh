@@ -17,6 +17,8 @@ echo 'polkit.addRule(function(a, s) { if (/^org\.freedesktop\.udisks2\.(filesyst
 rm -f /run/dbus/pid; dbus-daemon --system --fork
 (/usr/lib/polkit-1/polkitd --no-debug >/tmp/polkit.log 2>&1 &); (/usr/libexec/udisks2/udisksd >/tmp/udisks.log 2>&1 &)
 
+# Le projet est parfois rangé dans un dossier que l'utilisateur ordinaire ne peut pas lire (GitHub)
+install -m 755 "$PROJET/tools/linux/bureau.py" /usr/local/bin/bureau.py
 # Bureau : écran virtuel, gestionnaire de fenêtres, notifications et icônes. « session COMMANDE » s'exécute dedans.
 cat > /usr/local/bin/session <<'S'
 #!/bin/bash

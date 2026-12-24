@@ -205,7 +205,7 @@ jobs:
           gh run download "$GITHUB_RUN_ID" --name interne-linux --dir interne --repo "$GITHUB_REPOSITORY"
           sudo apt-get update -qq
           sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends ./out/*.deb qemu-system-x86 busybox-static cpio zstd kmod dosfstools \
-            xvfb xdotool imagemagick udisks2 polkitd dbus python3-dbus python3-gi desktop-file-utils iproute2 >/dev/null
+            xvfb xdotool imagemagick udisks2 polkitd dbus python3-dbus python3-gi desktop-file-utils iproute2 hostapd wpasupplicant >/dev/null
           k=$(apt-cache depends linux-image-generic-hwe-24.04 | sed -n 's/.*Depends: linux-image-\([0-9].*-generic\)$/\1/p' | head -1)
           mkdir -p noyau/paquets && cd noyau/paquets
           apt-get download -qq "linux-image-$k" "linux-modules-$k"

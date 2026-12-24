@@ -7,6 +7,7 @@
   - Démarrage avec la session, relance, fermeture, bureau sans icônes.
   - Hors ligne : pas un paquet n'est envoyé sur le réseau. Mémoire et calcul, fenêtre fermée.
   - Journal technique : ni le nom de l'utilisateur, ni celui du PC.
+  - Wi‑Fi (nom du réseau, signal, canal) et écran (définition, fréquence), avec des cartes simulées par le noyau.
   Toutes les étapes sont menées, même si l'une d'elles échoue ; le contrôle échoue à la fin.
 
     python3 tools/check-linux.py --noyau DOSSIER [--programme /usr/bin/RustPorts] [--collecteur rustports-collect] [--images DOSSIER]
@@ -56,7 +57,7 @@ subprocess.run(['truncate', '-s', '64M', image], check=True)
 subprocess.run(['mkfs.vfat', '-n', 'PHOTOS', image], check=True, stdout=subprocess.DEVNULL)
 debut = time.time()
 pc = PC(a.noyau, ['-drive', f'if=none,id=cle,file={image},format=raw'])
-print(f'PC virtuel : Linux {pc.dedans("uname -r")}, prêt en {time.time() - debut:.0f} s', flush=True)
+print(f'PC virtuel : Linux {pc.dedans("uname -r")}, prêt en {time.time() - debut:.0f} s{"" if pc.kvm else " (sans KVM : lent)"}', flush=True)
 
 
 def faits(quoi='notification'):
@@ -110,7 +111,7 @@ try:
     pc.dedans('charger dummy; sysctl -qw net.ipv6.conf.default.disable_ipv6=1; ip link add sortie type dummy; ip addr add 10.9.9.1/24 dev sortie; ip link set sortie up; ip route add default via 10.9.9.254; ip neigh add 10.9.9.254 lladdr 02:00:00:00:00:01 dev sortie; rm -f /etc/resolv.conf; echo nameserver 10.9.9.253 > /etc/resolv.conf')
     paquets = int(pc.dedans('cat /sys/class/net/sortie/statistics/tx_packets'))
     pc.dedans('charger test_power; echo off > /sys/module/test_power/parameters/ac_online; echo off > /sys/module/test_power/parameters/usb_online; echo discharging > /sys/module/test_power/parameters/battery_status')
-    pc.session('setsid $PYTHON %s servir >/tmp/bureau.txt 2>&1 </dev/null &' % os.path.join(os.path.dirname(os.path.abspath(__file__)), 'linux', 'bureau.py'))
+    pc.session('setsid $PYTHON /usr/local/bin/bureau.py servir >/tmp/bureau.txt 2>&1 </dev/null &')
     attendre('faux bureau', lambda: faits('pret'))
     lancer()
 
@@ -244,7 +245,7 @@ try:
 
     def sans_icones():
         pc.dedans('pkill -f "[b]ureau.py"; rm -f /tmp/bureau.jsonl')   # crochets : la commande ne se vise pas elle-même
-        pc.session('setsid $PYTHON %s servir --sans-icones >/tmp/bureau.txt 2>&1 </dev/null &' % os.path.join(os.path.dirname(os.path.abspath(__file__)), 'linux', 'bureau.py'))
+        pc.session('setsid $PYTHON /usr/local/bin/bureau.py servir --sans-icones >/tmp/bureau.txt 2>&1 </dev/null &')
         attendre('faux bureau', lambda: faits('pret'))
         lancer()
         attendre('fenêtre visible', visible, 180)
@@ -261,8 +262,22 @@ try:
             s = json.loads(pc.session(f'{a.collecteur}'))
             return f'{len(s["devices"])} appareils, {len(s["ports"])} prises, batterie {s["power"]["batteryPercent"]} % · {pc.session(a.collecteur + " --bench 20")}'
         etape('Collecteur seul, et sa vitesse', brut)
+
+        def simules():
+            # Deux cartes Wi‑Fi simulées par le noyau, l'une point d'accès de l'autre, et un écran virtuel
+            pc.dedans('charger mac80211_hwsim vkms')
+            pc.dedans(r"""printf 'interface=wlan0\ndriver=nl80211\nssid=Réseau d essai\nhw_mode=g\nchannel=6\nieee80211n=1\nwmm_enabled=1\n' > /tmp/ap.conf; printf 'network={\nssid="Réseau d essai"\nkey_mgmt=NONE\n}\n' > /tmp/sta.conf""")
+            pc.dedans('hostapd -B /tmp/ap.conf; wpa_supplicant -B -i wlan1 -c /tmp/sta.conf')
+            lire = lambda: json.loads(pc.session(f'{a.collecteur} --raw'))
+            wifi = lambda s: next((d for d in s['devices'] if d['connection'] == 'wifi' and ['iface', 'wlan1'] in d['info']), None)
+            infos = dict(attendre('Wi‑Fi connecté', lambda: wifi(lire()))['info'])
+            exiger((infos.get('ssid'), infos.get('band'), infos.get('channel')) == ('Réseau d essai', '2.4', 6) and infos.get('signal', 0) > 50, infos)
+            ecran = next((e['mode'] for e in lire()['diagnostic']['displays'] if e['connector'].startswith('Virtual')), None)
+            exiger(ecran and ecran['w'] >= 640 and ecran['hz'] >= 50, f'écran virtuel : {ecran}')
+            return f'{infos["ssid"]}, signal {infos["signal"]} %, canal {infos["channel"]} · écran {ecran["w"]} × {ecran["h"]}, {ecran["hz"]} Hz'
+        etape('Wi‑Fi et écran simulés par le noyau', simules)
 finally:
-    if rates:
+    if rates or sys.exc_info()[0]:
         print('--- journal\n' + journal()[-3000:] + '\n--- sortie\n' + pc.dedans('tail -c 1500 /tmp/rustports.txt; tail -c 600 /tmp/bureau.txt; tail -c 600 /tmp/udisks.log') + '\n--- console\n' + pc.console()[-1500:])
     pc.arreter()
     os.unlink(image)

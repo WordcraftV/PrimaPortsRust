@@ -958,8 +958,24 @@ $('.bar').addEventListener('mousedown', e => {
 $('.bar').addEventListener('dblclick', e => { if (!e.target.closest(NO_DRAG)) api.windowAction?.('maximize'); });
 document.addEventListener('click', e => {
   const w = e.target.closest('[data-win]');
-  if (w) api.windowAction?.(w.dataset.win);
+  if (!w) return;
+  if (w.dataset.win !== 'maximize') forgetHover(w, e.clientX, e.clientY);
+  api.windowAction?.(w.dataset.win);
 });
+// Fenêtre cachée d'un clic sur un de ses boutons : sous Wayland, le moteur web ne sait pas que la souris est partie. À la
+// réouverture, le bouton resterait allumé, avec sa bulle d'aide. Il s'éteint donc jusqu'au prochain vrai mouvement.
+function forgetHover(button, x, y) {
+  const t = performance.now();
+  button.classList.add('left');
+  button.title = '';
+  document.addEventListener('mousemove', function moved(e) {
+    if (performance.now() - t < 500) { x = e.clientX; y = e.clientY; return; }   // la fenêtre n'a pas encore disparu
+    if (e.clientX === x && e.clientY === y) return;   // mouvement simulé par le moteur, là où il croit la souris
+    document.removeEventListener('mousemove', moved);
+    button.classList.remove('left');
+    button.title = L.t(button.dataset.i18nTitle);
+  });
+}
 // Pas de menu « Imprimer / Inspecter » du moteur web, sauf dans les champs de texte (copier / coller)
 document.addEventListener('contextmenu', e => { if (!e.target.closest('input, textarea')) e.preventDefault(); });
 // Raccourcis du navigateur sans objet dans une application (imprimer, recharger, rechercher dans la page…)

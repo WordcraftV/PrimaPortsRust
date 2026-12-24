@@ -214,7 +214,7 @@ pub fn restore_advice(s: State<'_, SharedState>) -> Value {
 /// Éjecte un disque USB de l'instantané courant (l'appareil réellement éjecté vient du collecteur)
 #[tauri::command]
 pub async fn eject(s: State<'_, SharedState>, id: String) -> Res<EjectResult> {
-    let target = s.engine.lock().unwrap().eject_target(&id).map_err(err)?;
+    let target = s.engine.lock().unwrap().start_ejecting(&id).map_err(err)?;
     let shared = s.inner().clone();
     blocking(move || shared.worker.eject(target)).await?
 }

@@ -22,7 +22,7 @@ class PC:
         self.version = os.path.basename(glob.glob(f'{self.noyau}/lib/modules/*')[0])
         self.d = tempfile.mkdtemp(prefix='pc-virtuel-')
         self.delai, self.reste = delai, b''
-        kvm = os.access('/dev/kvm', os.W_OK)
+        self.kvm = kvm = os.access('/dev/kvm', os.W_OK)
         self.p = subprocess.Popen(
             ['qemu-system-x86_64', '-accel', 'kvm' if kvm else 'tcg,thread=multi', '-cpu', 'host' if kvm else 'max', '-smp', str(min(4, os.cpu_count() or 2)), '-m', str(memoire),
              '-kernel', f'{self.noyau}/boot/vmlinuz-{self.version}', '-initrd', self._depart(), '-append', f'console=ttyS0 quiet loglevel=4 rdinit=/init projet={PROJET} noyau={self.noyau}',
@@ -104,7 +104,7 @@ exec chroot /neuf /bin/bash $projet/tools/linux/invite.sh $projet $noyau
         return self.dedans("session '" + commande.replace("'", "'\\''") + "'", delai)
 
     def bureau(self, ordre):
-        return self.session(f'$PYTHON {ICI}/bureau.py {ordre}')
+        return self.session(f'$PYTHON /usr/local/bin/bureau.py {ordre}')
 
     def _moniteur(self, ordre):
         self.moniteur.sendall(ordre.encode() + b'\n')

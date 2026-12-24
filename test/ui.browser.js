@@ -287,6 +287,24 @@ test('nouveau clavier : annoncé une fois, réglable, indépendant des conseils'
   page.done();
 });
 
+if (TAURI) test('fenêtre fermée puis rouverte : la croix ne reste pas allumée', async t => {
+  const page = await open(t);
+  const close = page.locator('[data-win="close"]');
+  const look = () => close.evaluate(b => [getComputedStyle(b).backgroundColor, b.title !== '']);
+  await close.hover();
+  assert.deepEqual(await look(), ['rgb(196, 43, 28)', true]);
+  await close.click();
+  assert.deepEqual(await look(), ['rgba(0, 0, 0, 0)', false]);
+  await page.waitForTimeout(600);
+  // Le moteur web, qui croit la souris au même endroit, simule un mouvement sur place : la croix reste éteinte
+  const { x, y, width, height } = await close.boundingBox();
+  await page.mouse.move(x + width / 2, y + height / 2);
+  assert.deepEqual(await look(), ['rgba(0, 0, 0, 0)', false]);
+  await page.mouse.move(x + 5, y + 5);
+  assert.deepEqual(await look(), ['rgb(196, 43, 28)', true], 'vrai mouvement');
+  page.done();
+});
+
 test('fenêtre étroite : aucun bouton de la barre n’en recouvre un autre', async t => {
   const page = await open(t);
   for (const width of [420, 560, 561, 700]) {

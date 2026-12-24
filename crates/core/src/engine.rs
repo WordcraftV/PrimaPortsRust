@@ -301,8 +301,8 @@ pub struct Engine {
     hidden: BTreeSet<String>,
     /// Dernière écriture du journal
     history_saved: i64,
-    /// Disques que l'utilisateur vient d'éjecter : il le sait, leur départ n'est pas notifié
-    leaving: Vec<String>,
+    /// Disques que l'utilisateur vient d'éjecter (demande, appareil) : il le sait, leur départ n'est pas notifié
+    leaving: Vec<(String, String)>,
 }
 
 /// Modèle d'un appareil sans numéro de série. Windows lui fabrique alors un identifiant qui dépend de la prise
@@ -358,7 +358,7 @@ impl Engine {
             None => vec![],
         };
         for e in &mut events {
-            if let Some(i) = self.leaving.iter().position(|id| e["id"] == id.as_str()) {
+            if let Some(i) = self.leaving.iter().position(|(_, id)| e["id"] == id.as_str()) {
                 self.leaving.remove(i);
                 if e["type"] == "removed" {
                     e["quiet"] = json!(true);
@@ -709,9 +709,18 @@ impl Engine {
         out
     }
 
-    /// Éjection réussie, déjà annoncée à l'utilisateur. Une autre attend peut-être la même collecte : elle s'y ajoute.
-    pub fn ejected(&mut self, target: &str) {
-        self.leaving.extend(self.snapshot.iter().flat_map(|s| &s.devices).filter(|d| d.eject.as_deref() == Some(target)).map(|d| d.id.clone()));
+    /// L'utilisateur demande d'éjecter un disque : renvoie l'appareil USB à éjecter. La réponse à sa demande lui dira s'il peut
+    /// débrancher : le départ de l'appareil ne sera pas annoncé en plus. C'est noté dès la demande, car une collecte peut tomber
+    /// en pleine éjection, quand le disque est déjà parti mais pas encore l'appareil.
+    pub fn start_ejecting(&mut self, id: &str) -> Result<String, &'static str> {
+        let target = self.eject_target(id)?;
+        self.ejection_refused(&target); // demande précédente restée sans suite
+        self.leaving.extend(self.snapshot.iter().flat_map(|s| &s.devices).filter(|d| d.eject.as_ref() == Some(&target)).map(|d| (target.clone(), d.id.clone())));
+        Ok(target)
+    }
+    /// L'appareil reste : s'il part ensuite, ce sera à signaler
+    pub fn ejection_refused(&mut self, target: &str) {
+        self.leaving.retain(|(t, _)| t != target);
     }
 
     /// Conseil affiché : réglage correspondant actif, conseil pas masqué
@@ -1067,16 +1076,27 @@ mod tests {
         e.apply(snap(all()));
         let fr = crate::text::Text::new(crate::text::Lang::Fr);
         assert_eq!(fr.eject_items(&e), [("CARTE1".to_string(), "Éjecter CARTE1 (E: F:)".to_string()), ("CLE".into(), "Éjecter Bang & Co (G:)".into())]);
-        e.ejected("USB\\VID_05E3\\1");
+        assert_eq!(e.start_ejecting("CARTE1").as_deref(), Ok("USB\\VID_05E3\\1"));
         let ev = e.apply(snap(vec![all().remove(2)]));
         assert_eq!(ev.iter().map(|x| x["quiet"].clone()).collect::<Vec<_>>(), [json!(true), json!(true)]);
         assert_eq!(e.history.len(), 2, "l'activité, elle, le note");
         // Deux clés éjectées coup sur coup, avant la collecte suivante : aucune n'est annoncée « débranchée »
         let mut two = Engine::open(tmpdir());
         two.apply(snap(all()));
-        two.ejected("USB\\VID_05E3\\1");
-        two.ejected("USB\\VID_0781\\2");
+        two.start_ejecting("CARTE1").unwrap();
+        two.start_ejecting("CLE").unwrap();
         assert!(two.apply(snap(vec![])).iter().all(|x| x["quiet"] == true));
+        // Collecte en pleine éjection : le disque est parti, l'appareil USB pas encore
+        two.apply(snap(all()));
+        two.start_ejecting("CLE").unwrap();
+        assert!(two.apply(snap(vec![all().remove(0), all().remove(1), Device { eject: None, ..all().remove(2) }])).is_empty());
+        let ev = two.apply(snap(vec![all().remove(0), all().remove(1)]));
+        assert_eq!((ev.len(), ev[0]["quiet"] == true), (1, true));
+        // Éjection refusée (un programme s'en sert), puis clé arrachée : à signaler
+        two.apply(snap(all()));
+        two.start_ejecting("CLE").unwrap();
+        two.ejection_refused("USB\\VID_0781\\2");
+        assert!(two.apply(snap(vec![all().remove(0), all().remove(1)]))[0].get("quiet").is_none());
         // Rebranchés puis arrachés : cette fois, c'est à signaler
         assert!(e.apply(snap(all())).iter().all(|x| x.get("quiet").is_none()));
         assert!(e.apply(snap(vec![])).iter().all(|x| x.get("quiet").is_none()));
