@@ -12,7 +12,7 @@
 
     python3 tools/check-linux.py --noyau DOSSIER [--programme /usr/bin/RustPorts] [--collecteur rustports-collect] [--images DOSSIER]
 """
-import argparse, base64, json, os, re, subprocess, sys, time
+import argparse, base64, html, json, os, re, subprocess, sys, time
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), 'linux'))
 from pc import PC
 
@@ -161,17 +161,18 @@ try:
 
     def occupee():
         n = len(faits())
-        pc.session('D=$(findmnt -no TARGET /dev/sda); echo bonjour > $D/note.txt; setsid tail -f $D/note.txt >/dev/null 2>&1 </dev/null &')
+        # Programme au nom piégé : le bureau y lirait une balise
+        pc.session('D=$(findmnt -no TARGET /dev/sda); echo bonjour > $D/note.txt; cp /usr/bin/tail "/tmp/<b>tail&co"; setsid "/tmp/<b>tail&co" -f $D/note.txt >/dev/null 2>&1 </dev/null &')
         time.sleep(1)
         pc.bureau('menu jecter')
         r = notification('impossible', n)
-        exiger('tail' in r['texte'], r)
-        return r['texte']
+        exiger('&lt;b&gt;tail&amp;co' in r['texte'], r)
+        return html.unescape(r['texte'])
     etape('Éjection refusée tant qu’un programme s’en sert', occupee)
 
     def ejectee():
         n = len(faits())
-        pc.dedans('pkill tail')
+        pc.dedans('pkill "b>tail"')
         pc.bureau('menu jecter')
         r = notification('Peut être débranché', n)
         attendre('clé arrêtée', lambda: pc.dedans('ls /sys/block') .find('sda') < 0)

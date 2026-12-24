@@ -32,7 +32,7 @@ class Notifications(dbus.service.Object):
 
     @dbus.service.method('org.freedesktop.Notifications', out_signature='as')
     def GetCapabilities(self):
-        return ['body', 'actions']
+        return ['body', 'body-markup', 'actions']   # comme GNOME, KDE ou XFCE : les balises y sont lues
 
     @dbus.service.method('org.freedesktop.Notifications', out_signature='ssss')
     def GetServerInformation(self):

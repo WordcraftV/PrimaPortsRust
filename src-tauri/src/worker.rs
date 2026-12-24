@@ -3,7 +3,7 @@
 //!   rafales (un appareil USB crée souvent plusieurs interfaces d'un coup) ;
 //! - après un changement d'alimentation, la batterie met quelques secondes à mesurer la puissance : seconde collecte à 8 s ;
 //! - filet de sécurité (Bluetooth, batterie) : une collecte toutes les 30 s fenêtre ouverte, toutes les 5 min sinon.
-use crate::{tray, window, SharedState};
+use crate::{os, tray, window, SharedState};
 use rustports_core::collect::{self, Collector};
 use rustports_core::live::{Change, EjectResult};
 use rustports_core::model::{Advice, Snapshot};
@@ -254,7 +254,7 @@ fn notify_news(app: &AppHandle, shared: &SharedState, s: &Snapshot, news: &News)
 }
 
 pub fn notify(app: &AppHandle, title: &str, body: &str) {
-    if let Err(e) = app.notification().builder().title(title).body(body).show() {
+    if let Err(e) = app.notification().builder().title(title).body(os::notification_body(body)).show() {
         log::write(&format!("notification refusée : {e}"));
     }
 }

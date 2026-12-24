@@ -160,6 +160,11 @@ pub fn forget_adopted_history() {
     engine::forget_adopted(&electron, created(&former).min(created(&ours)));
 }
 
+/// Windows ne lit aucune balise dans le texte d'une notification
+pub fn notification_body(text: &str) -> String {
+    text.into()
+}
+
 /// Windows affiche toujours l'icône près de l'horloge, au pire dans la petite flèche
 pub fn tray_available() -> bool {
     true

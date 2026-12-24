@@ -34,6 +34,9 @@ pub fn data_dir(_: &str, _: bool) -> Option<(PathBuf, Option<&'static str>)> {
 /// Aucune version précédente sous Linux : rien n'a été repris
 pub fn forget_adopted_history() {}
 pub fn register_notifications(_: &str) {}
+pub fn notification_body(text: &str) -> String {
+    rustports_core::desktop::notification_body(text)
+}
 
 // ------------------------------------------------------------------ démarrage avec la session
 fn autostart() -> PathBuf {
