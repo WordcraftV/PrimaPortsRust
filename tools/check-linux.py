@@ -266,6 +266,8 @@ try:
         def simules():
             # Deux cartes Wi‑Fi simulées par le noyau, l'une point d'accès de l'autre, et un écran virtuel
             pc.dedans('charger mac80211_hwsim vkms')
+            # Un vrai système donne la carte graphique à la personne assise devant le PC (logind)
+            attendre('carte graphique', lambda: pc.dedans('chmod a+rw /dev/dri/card* && ls /dev/dri 2>/dev/null'))
             pc.dedans(r"""printf 'interface=wlan0\ndriver=nl80211\nssid=Réseau d essai\nhw_mode=g\nchannel=6\nieee80211n=1\nwmm_enabled=1\n' > /tmp/ap.conf; printf 'network={\nssid="Réseau d essai"\nkey_mgmt=NONE\n}\n' > /tmp/sta.conf""")
             pc.dedans('hostapd -B /tmp/ap.conf; wpa_supplicant -B -i wlan1 -c /tmp/sta.conf')
             lire = lambda: json.loads(pc.session(f'{a.collecteur} --raw'))
