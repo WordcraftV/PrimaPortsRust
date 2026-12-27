@@ -82,7 +82,7 @@ impl Watcher {
 
     /// S'abonne aux cartes son présentes, sans fermer celles déjà suivies
     fn open_sound(&mut self) {
-        let cards = audio::cards(&self.root, None);
+        let cards = audio::cards(&self.root, |_| false);
         self.sound.retain(|(n, _)| cards.contains(n));
         for n in cards {
             if !self.sound.iter().any(|(m, _)| *m == n) {

@@ -560,9 +560,10 @@ function renderPower(p) {
   const when = p.pcEstimateAt ? new Date(p.pcEstimateAt).toLocaleString(L.locale, { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }) : '';
   let head, bar = '', hint = '';
 
-  const fixed = !p.hasBattery && p.onAC;   // PC fixe : seules les puissances déclarées en USB sont connues
+  const desktop = p.laptop === false;            // PC fixe : pas de chargeur ; sa « batterie » est celle d'un onduleur
+  const fixed = p.onAC && (desktop || !p.hasBattery);   // seules les puissances déclarées en USB sont connues
   if (fixed) {
-    head = `<p class="hint">${t('power.noBattery')}</p>`;
+    head = `<p class="hint">${t(p.hasBattery ? 'power.ups' : 'power.noBattery')}</p>`;
   } else if (!p.onAC) {
     // Sur batterie : la consommation réelle du PC est mesurée
     head = `<div class="watts"><b>${p.drawW ? num(p.drawW) : '—'}</b><span>W</span></div>
@@ -591,7 +592,7 @@ function renderPower(p) {
     ? `${t('power.chargerMax', { w: num(p.chargerW, 0) })} <button class="link" type="button" data-edit-charger>${t('power.edit')}</button>`
     : `<button class="link accent" type="button" data-edit-charger>${t('power.set')}</button>`;
   const rows = [
-    !fixed && [t('power.charger'), p.onAC ? chargerRow : `${t('power.unplugged')}${p.chargerW ? ' · ' + t('power.chargerMax', { w: num(p.chargerW, 0) }) : ''}`],
+    !fixed && !desktop && [t('power.charger'), p.onAC ? chargerRow : `${t('power.unplugged')}${p.chargerW ? ' · ' + t('power.chargerMax', { w: num(p.chargerW, 0) }) : ''}`],
     p.onAC && !fixed && [t('power.rechargeRow'), charge ? `${num(charge)} W` : p.drainW ? t('power.draining', { w: num(p.drainW) }) : t('power.idle')],
     p.onAC && !fixed && [t('power.pcRow'), pc ? `≈ ${num(pc)} W<small>${esc(t('power.measuredOn', { when }))}</small>` : t('power.notMeasured')],
     [t('power.usbRow'), `${num(p.usbW || 0)} W`],

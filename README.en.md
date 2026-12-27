@@ -146,6 +146,7 @@ Before sharing an export on a forum, tick **Anonymous exports** in the **…** m
 - Windows does not report the charger's wattage: you enter it once in the Power panel. Linux gives that of a USB‑C charger, and the port it is plugged into, on many recent laptops.
 - On AC power, only the battery charging rate is measured, so the PC's consumption is **estimated** from measurements taken on battery.
 - Only USB ports are known in advance. An HDMI, audio jack or Ethernet port only appears while it is in use.
+- Components connected over USB inside the PC (motherboard lighting, sound and Bluetooth, cooling, power supply) are not shown. A device posing as one of them stays visible as soon as it can type, store files or reach the network.
 - With a USB‑C to HDMI adapter, the system often reports "DisplayPort".
 - **Linux and port shapes**: the kernel only tells a USB‑C port from a USB‑A one if the PC has a USB‑C controller that says so, as most recent laptops do. Otherwise RustPorts just writes "USB 3" or "USB 2.0". If the manufacturer did not describe the PC's ports, only occupied ones appear.
 - **Linux and USB‑C displays**: on those same laptops, Linux often says which port carries the picture; RustPorts then shows it right away, without asking you anything.

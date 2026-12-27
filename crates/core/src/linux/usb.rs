@@ -3,7 +3,7 @@
 //! Un appareil s'appelle « 1-4.2 » : bus 1, prise 4 du PC, prise 2 du hub qui s'y trouve. Les prises du PC sont celles des
 //! hubs racine (« usb1 ») ; une prise USB 3 en a deux, une par bus, que le noyau relie quand le fabricant du PC les décrit.
 use super::sysfs::{self, clean, find, hex, link_name, natural, names, num, read, udev, Root};
-use crate::names::{contains_any, is_gamepad_name, vendor_name};
+use crate::names::{contains_any, is_gamepad_name, is_internal_part, vendor_name, Functions};
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
@@ -101,6 +101,21 @@ impl Usb {
     pub fn is_bluetooth(&self) -> bool {
         self.interfaces.iter().any(|i| (i.class, i.sub, i.proto) == (0xE0, 1, 1))
     }
+    /// Ce qu'il sait faire, d'après les fonctions qu'il déclare (0xFE : mise à jour de son micrologiciel)
+    fn functions(&self) -> Functions {
+        let only = |allowed: fn(&Interface) -> bool| !self.interfaces.is_empty() && self.interfaces.iter().all(allowed);
+        if self.is_bluetooth() && only(|i| matches!((i.class, i.sub), (0xE0, 1) | (0xFE, _))) {
+            Functions::Bluetooth
+        } else if self.interfaces.iter().any(|i| (i.class, i.proto) == (3, 1)) {
+            Functions::Other // clavier
+        } else if self.has(0x01) && only(|i| matches!(i.class, 0x01 | 0x03 | 0xFE)) {
+            Functions::Sound
+        } else if only(|i| matches!(i.class, 0x03 | 0xFE | 0xFF)) {
+            Functions::Settings
+        } else {
+            Functions::Other
+        }
+    }
     pub fn vid4(&self) -> String {
         format!("{:04X}", self.vid)
     }
@@ -183,28 +198,36 @@ impl Topology {
         self.devices.iter().filter(move |d| d.parent == name)
     }
 
-    /// Branché par l'utilisateur, et non monté dans le PC. Ce que dit le fabricant du PC d'abord ; sinon, on devine.
-    pub fn is_external(&self, d: &Usb, laptop: bool) -> bool {
+    /// Branché par l'utilisateur, et non monté dans le PC : un composant connu ne l'est jamais. Sinon, ce que dit le fabricant
+    /// du PC ; à défaut, on devine. `one_piece` : portable ou PC tout-en-un, avec sa webcam et son Bluetooth
+    pub fn is_external(&self, d: &Usb, one_piece: bool) -> bool {
         let Some(lane) = self.lane(d).map(|i| &self.lanes[i]) else { return false };
         let top = *self.chain(d).last().unwrap();
         match lane.access {
             _ if lane.external => true,
+            _ if self.is_part(d) => false,
             Access::Outside => true,
             Access::Inside => false,
-            Access::Unknown => top.removable != Some(false) && !looks_built_in(top, laptop),
+            Access::Unknown => top.removable != Some(false) && !looks_built_in(top, one_piece),
         }
+    }
+    /// Composant du PC relié en USB à l'intérieur du boîtier. Son : seulement sur la carte mère elle-même, car une station
+    /// d'accueil a aussi une carte son sans nom. Un clavier caché derrière un autre rôle se trahit par ses touches.
+    pub fn is_part(&self, d: &Usb) -> bool {
+        let what = d.functions();
+        is_internal_part(d.vid, d.pid, d.product.as_deref().unwrap_or(""), what) && (what != Functions::Sound || self.device(&d.parent).is_none()) && !inputs(d).iter().any(Input::can_type)
     }
 }
 
 /// Sans information du fabricant : ce qui est presque toujours monté dans le PC
-fn looks_built_in(d: &Usb, laptop: bool) -> bool {
+fn looks_built_in(d: &Usb, one_piece: bool) -> bool {
     // Synaptics, Validity, Goodix, Elan, LighTuning, FPC, Focaltech : lecteurs d'empreintes
     const FINGERPRINT: [u16; 7] = [0x06CB, 0x138A, 0x27C6, 0x04F3, 0x1C7A, 0x10A5, 0x2808];
     if d.is_bluetooth() {
-        return laptop || d.vid == 0x8087; // Intel ne vend pas d'adaptateur Bluetooth USB
+        return one_piece;
     }
     let name = d.product.as_deref().unwrap_or("");
-    laptop && (d.has(0x0E) || d.has(0x0B) || (d.has(0xFF) && FINGERPRINT.contains(&d.vid)) || contains_any(name, &["fingerprint", "touchscreen", "touch screen"]))
+    one_piece && (d.has(0x0E) || d.has(0x0B) || (d.has(0xFF) && FINGERPRINT.contains(&d.vid)) || contains_any(name, &["fingerprint", "touchscreen", "touch screen"]))
 }
 
 fn read_lanes(hub: &str, dir: &Path, out: &mut Vec<Lane>) {

@@ -45,7 +45,8 @@ impl Drain {
             *self = Drain::default();
         }
         self.last = now;
-        let Some(w) = p.drain_w.filter(|w| p.on_ac && *w >= DRAIN_W) else {
+        // PC fixe : aucun chargeur à changer. Un onduleur qui se teste vide aussi sa batterie, branché
+        let Some(w) = p.drain_w.filter(|w| p.on_ac && p.laptop != Some(false) && *w >= DRAIN_W) else {
             // Un relevé isolé sans décharge ne prouve pas que le chargeur suffit
             self.misses += 1;
             if self.misses > 1 {
@@ -318,6 +319,11 @@ mod tests {
         let mut d = Drain::default();
         for i in 0..20 {
             assert!(!d.step(&power(Some(0.4), 40.0 - 0.1 * i as f64), T + i * MINUTE), "autodécharge");
+        }
+        // PC fixe : l'onduleur qui se teste vide sa batterie sans que rien ne soit à changer
+        let mut d = Drain::default();
+        for i in 0..20 {
+            assert!(!d.step(&Power { laptop: Some(false), ..power(Some(80.0), 40.0 - i as f64) }, T + i * MINUTE));
         }
         // Le PC a dormi entre deux relevés : ce qu'il a perdu en veille, débranché, ne compte pas
         let mut d = Drain::default();

@@ -7,10 +7,10 @@ pub mod usb;
 use crate::decode::video_input;
 use crate::live::EjectResult;
 use crate::model::{now_iso, Computer, Device, Keyboard, Link, Port, Power, Snapshot};
-use crate::names::{bluetooth_category, contains_any, is_gamepad_name, starts_with_ci, vendor_name};
+use crate::names::{bluetooth_category, contains_any, is_gamepad_name, is_internal_part, starts_with_ci, usb_ids, vendor_name, Functions};
 use crate::win::{self, DevInfo, Key};
 use serde_json::{json, Value};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use usb::Lane;
 use windows_sys::core::GUID;
 use windows_sys::Win32::Foundation::DEVPROPKEY;
@@ -176,7 +176,7 @@ impl Collector {
         };
 
         // ------------------------------------------------------------ prises USB physiques
-        let lanes = usb::read();
+        let mut lanes = usb::read();
         // Contrôleur USB qui n'appartient pas au PC : celui d'une station Thunderbolt 3, relié en PCI Express.
         // Ses prises sont celles de la station, pas du PC.
         let mut ext_root: HashMap<String, String> = HashMap::new();
@@ -187,6 +187,43 @@ impl Collector {
             }
         }
         let lane_index: HashMap<String, usize> = lanes.iter().enumerate().map(|(i, l)| (format!("{}|{}", l.hub.to_uppercase(), l.port), i)).collect();
+        // Composants du PC reliés en USB à l'intérieur du boîtier (éclairage, son ou Bluetooth de la carte mère…) : ni eux, ni la
+        // prise interne qu'ils occupent n'ont à apparaître, même si le fabricant la déclare accessible
+        let functions = |r: &Node| {
+            // Ses propres fonctions, sans ce qui est relié sans fil à un adaptateur Bluetooth
+            let own: Vec<String> = descendants(r).into_iter().filter(|k| starts_with_ci(&k.id, "USB\\") || starts_with_ci(&k.id, "HID\\VID_")).chain(std::iter::once(r)).filter_map(|k| Some(k.class.as_ref()?.to_lowercase())).collect();
+            let has = |c: &str| own.iter().any(|x| x == c);
+            let only = |allowed: &[&str]| own.iter().all(|c| allowed.contains(&c.as_str()));
+            if has("bluetooth") && only(&["bluetooth", "usb"]) {
+                Functions::Bluetooth
+            } else if has("media") && only(&["media", "hidclass", "usb"]) {
+                Functions::Sound
+            } else if only(&["hidclass", "usb", "usbdevice"]) {
+                Functions::Settings
+            } else {
+                Functions::Other
+            }
+        };
+        let mut parts: HashSet<String> = HashSet::new();
+        for r in &all {
+            let Some((vid, pid)) = usb_ids(&r.id) else { continue };
+            let lane = r.parent.as_ref().and_then(|p| lane_index.get(&format!("{}|{}", p.to_uppercase(), r.address))).copied();
+            // Dans une station Thunderbolt, rien n'est un composant du PC
+            let direct = lane.filter(|&i| lanes[i].hub_is_root && !ext_root.contains_key(&lanes[i].hub.to_uppercase()));
+            let what = functions(r);
+            let product = r.bus_desc.as_ref().or(r.name.as_ref()).map_or("", String::as_str);
+            // Son : seulement sur la carte mère elle-même, car une station d'accueil a aussi une carte son sans nom
+            if !is_internal_part(vid, pid, product, what) || (what == Functions::Sound && direct.is_none()) {
+                continue;
+            }
+            parts.insert(r.id.to_uppercase());
+            if let Some(i) = direct {
+                let (hub, port, twin) = (lanes[i].hub.clone(), lanes[i].port, lanes[i].companion);
+                for l in lanes.iter_mut().filter(|l| l.hub_is_root && l.hub == hub && (l.port == port || l.companion == port || (twin != 0 && l.port == twin))) {
+                    l.user_connectable = false;
+                }
+            }
+        }
         let mut ports: Vec<Port> = Vec::new();
         let mut port_lanes: Vec<Vec<usize>> = Vec::new();
         let mut lane_port: HashMap<String, usize> = HashMap::new();
@@ -326,11 +363,10 @@ impl Collector {
         // ------------------------------------------------------------ appareils USB
         for r in &all {
             let up = r.id.to_uppercase();
-            let Some(rest) = up.strip_prefix("USB\\VID_") else { continue };
-            let (Some(vid), Some("&PID_"), Some(pidv), Some("\\")) = (rest.get(..4), rest.get(4..9), rest.get(9..13), rest.get(13..14)) else { continue };
-            if up.contains("&MI_") || up.contains("ROOT_HUB") {
+            if usb_ids(&up).is_none() {
                 continue;
             }
+            let (vid, pidv) = (&up[8..12], &up[17..21]);
             if r.class.as_deref().is_some_and(|c| c.eq_ignore_ascii_case("USB")) && r.name.as_deref().is_some_and(|n| contains_any(n, &["hub", "concentrateur"])) {
                 continue;
             }
@@ -338,8 +374,8 @@ impl Collector {
                 continue; // traité avec les disques
             }
             let att = attach(&r.id);
-            // Intégré : déclaré comme tel par Windows, ou branché sur une voie interne
-            if r.in_local_machine || att.as_ref().is_some_and(|a| !a.root.user_connectable) {
+            // Intégré : déclaré comme tel par Windows, branché sur une voie interne, ou composant connu
+            if r.in_local_machine || att.as_ref().is_some_and(|a| !a.root.user_connectable || (a.dock.is_none() && parts.contains(&up))) {
                 continue;
             }
             let kids = descendants(r);
@@ -527,12 +563,14 @@ impl Collector {
             let mut host = bt_hosts.iter().filter(|(bn, _)| ln.contains(bn.as_str())).map(|(_, i)| *i).next_back();
             // Audio d'un appareil USB (manette, casque USB…) : rattaché à cet appareil, jamais compté comme jack
             let mut cur = a.parent.as_deref().and_then(node);
+            let mut own_card = false; // son de la carte mère, relié en USB à l'intérieur
             for _ in 0..4 {
                 if host.is_some() {
                     break;
                 }
                 let Some(c) = cur else { break };
                 host = by_device.get(&c.id.to_uppercase()).copied();
+                own_card |= parts.contains(&c.id.to_uppercase());
                 cur = c.parent.as_deref().and_then(node);
             }
             if let Some(h) = host {
@@ -542,7 +580,8 @@ impl Collector {
             // Jack du PC : sortie de la carte son intégrée, au nom de casque / ligne, que Windows signale active
             let parent_up = a.parent.clone().unwrap_or_default().to_uppercase();
             let jack_name = ["casque", "écouteurs", "headphone", "headset", "line", "ligne", "entrée ligne", "sortie ligne", "micro externe", "external mic"].iter().any(|p| ln.starts_with(p));
-            if !a.in_local_machine || ["USB", "BTH", "SWD", "ROOT"].iter().any(|p| parent_up.starts_with(p)) || !jack_name || !endpoint_active(&a.id) {
+            let inside = own_card || (a.in_local_machine && !["USB", "BTH", "SWD", "ROOT"].iter().any(|p| parent_up.starts_with(p)));
+            if !inside || !jack_name || !endpoint_active(&a.id) {
                 continue;
             }
             let role = if contains_any(&n, &["micro", "mic", "entrée", "input", "line in"]) { "in" } else { "out" };
@@ -655,6 +694,7 @@ impl Collector {
         }
 
         // ------------------------------------------------------------ alimentation
+        let laptop = *self.laptop.get_or_insert_with(system::is_laptop);
         let sp = system::system_power();
         let on_ac = sp.ACLineStatus == 1;
         let has_battery = sp.BatteryFlag != 255 && sp.BatteryFlag & 128 == 0;
@@ -665,21 +705,12 @@ impl Collector {
         let out_w = bat.rate.filter(|r| *r < 0).map(|r| r1(-(r as f64) / 1000.0));
         let (draw_w, drain_w) = if on_ac { (None, out_w) } else { (out_w, None) };
         if on_ac {
-            let mut d = Device::new("POWER:AC", "power", "", "ac");
-            d.add_info("charge", match charge_w {
-                Some(w) => json!(w),
-                None if has_battery => json!("full"),
-                None => Value::Null,
-            });
-            d.name_key = Some("charger".into());
-            d.port_type = Some("power".into());
-            d.watts = charge_w;
-            devices.push(d);
+            devices.push(Device::mains(laptop, has_battery, charge_w));
         }
         let power = Power {
             on_ac,
             has_battery,
-            laptop: Some(*self.laptop.get_or_insert_with(system::is_laptop)),
+            laptop: Some(laptop),
             battery_percent: (has_battery && sp.BatteryLifePercent <= 100).then_some(sp.BatteryLifePercent as i64),
             charging: bat.charging,
             charge_w,

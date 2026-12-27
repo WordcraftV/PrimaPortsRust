@@ -30,6 +30,70 @@ pub fn is_gamepad_name(name: &str) -> bool {
     contains_any(name, &["game controller", "gamecontroller", "contrôleur de jeu", "gamepad", "manette", "xbox", "dualsense", "dualshock", "wireless controller"])
 }
 
+/// Marque et modèle d'un appareil USB entier, d'après son identifiant Windows (« USB\VID_046D&PID_C52B\… ») : ni l'une de ses
+/// fonctions (« &MI_01 »), ni un hub racine
+pub fn usb_ids(id: &str) -> Option<(u16, u16)> {
+    let up = id.to_uppercase();
+    let rest = up.strip_prefix("USB\\VID_")?;
+    if rest.get(4..9)? != "&PID_" || rest.get(13..14)? != "\\" {
+        return None;
+    }
+    Some((u16::from_str_radix(rest.get(..4)?, 16).ok()?, u16::from_str_radix(rest.get(9..13)?, 16).ok()?))
+}
+
+/// Ce qu'un appareil USB sait faire. Seuls les trois premiers cas peuvent être un composant monté dans le PC.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Functions {
+    /// Bluetooth, et rien d'autre
+    Bluetooth,
+    /// Son, avec parfois des touches de volume
+    Sound,
+    /// Réglages propres au fabricant (éclairage, ventilateurs…)
+    Settings,
+    /// Tout le reste : clavier, disque, réseau, webcam…
+    Other,
+}
+
+/// Composant monté dans le boîtier et relié en USB à la carte mère : éclairage, son, Bluetooth, refroidissement, alimentation.
+/// Beaucoup de cartes mères de PC fixes déclarent sa prise comme accessible, ou n'en disent rien : il semblerait branché.
+///
+/// Un appareil piégé peut imiter ces identifiants. Dès qu'il sait taper, stocker ou accéder au réseau (`Functions::Other`), il
+/// reste donc visible.
+pub fn is_internal_part(vid: u16, pid: u16, product: &str, what: Functions) -> bool {
+    match what {
+        // Modules Wi‑Fi et Bluetooth : ces marques ne vendent qu'aux fabricants de PC. Realtek équipe aussi les clés Bluetooth,
+        // mais toujours avec sa puce 8761
+        Functions::Bluetooth => match vid {
+            0x8087 | 0x0489 | 0x04CA | 0x0CF3 | 0x0E8D | 0x13D3 => true,
+            0x0BDA => !matches!(pid, 0x8760..=0x877F | 0xA720..=0xA72F),
+            _ => false,
+        },
+        // Son des cartes mères récentes (Realtek ALC4080…) : Gigabyte, ASUS, MSI, ASRock. Leurs casques ont un vrai nom
+        Functions::Sound => matches!(vid, 0x0414 | 0x0B05 | 0x0DB0 | 0x26CE) && product.trim().eq_ignore_ascii_case("USB Audio"),
+        Functions::Settings => match vid {
+            // Éclairage de la carte mère : ASUS, MSI (un numéro par modèle), ASRock, Gigabyte (puce ITE)
+            0x0B05 if contains_any(product, &["aura led controller", "aura motherboard"]) => true,
+            0x1462 => contains_any(product, &["mystic light"]),
+            0x26CE => contains_any(product, &["led controller"]),
+            0x048D => matches!(pid, 0x5702 | 0x5711 | 0x8297) || contains_any(product, &["led controller", "ite device", "gigabyte device"]),
+            // Refroidissement, ventilateurs et alimentations, d'après le noyau Linux et liquidctl. Absents exprès : les
+            // éclairages de bureau des mêmes marques, qui se branchent bien dehors (Corsair LS100 et LT100, NZXT HUE 2 Ambient)
+            0x0B05 => matches!(pid, 0x1887 | 0x1988),
+            0x0416 => pid == 0x7395,
+            0x0C70 => matches!(pid, 0xF001 | 0xF003 | 0xF00A..=0xF014 | 0xF0B6 | 0xF0BD),
+            0x0CF2 => matches!(pid, 0x7750 | 0xA100..=0xA105),
+            0x0DB0 => matches!(pid, 0xB130 | 0xCA00 | 0xCA02),
+            0x1044 => pid == 0x7A4D,
+            0x1B1C => matches!(pid, 0x0C02..=0x0C1C | 0x0C20..=0x0C22 | 0x0C29..=0x0C41 | 0x1C03..=0x1C27 | 0x1D00),
+            0x1E71 => matches!(pid, 0x170E | 0x1711 | 0x1714 | 0x1715 | 0x2001 | 0x2006..=0x2022 | 0x3008..=0x3014),
+            0x2433 => pid == 0xB200,
+            0x7793 => matches!(pid, 0x2500 | 0x5911 | 0x5912),
+            _ => false,
+        },
+        Functions::Other => false,
+    }
+}
+
 /// Famille d'un appareil Bluetooth : sa classe (« Class of Device »), sinon son nom
 pub fn bluetooth_category(class: i64, name: &str) -> &'static str {
     let (major, minor) = ((class >> 8) & 0x1F, (class >> 6) & 0x3);
@@ -75,6 +139,44 @@ mod tests {
         assert_eq!(bluetooth_category(0x002580, "Quelconque"), "mouse");
         assert_eq!(bluetooth_category(0, "MX Master 3S"), "mouse", "Bluetooth LE : pas de classe, le nom suffit");
         assert_eq!(bluetooth_category(0, "Bidule"), "usb");
+    }
+
+    #[test]
+    fn identifiants_windows() {
+        assert_eq!(usb_ids(r"USB\VID_0B05&PID_19AF\9876543210"), Some((0x0B05, 0x19AF)));
+        assert_eq!(usb_ids(r"usb\vid_046d&pid_c52b\6&1f2&0&3"), Some((0x046D, 0xC52B)));
+        for other in [r"USB\VID_0B05&PID_19AF&MI_02\7&1", r"USB\ROOT_HUB30\4&1", r"HID\VID_0B05&PID_19AF\1", r"USB\VID_0B05&PID_19AF", r"USB\VID_0B05&PID_é9AF\1", ""] {
+            assert_eq!(usb_ids(other), None, "{other}");
+        }
+    }
+
+    #[test]
+    fn composants_internes_reconnus() {
+        use Functions::*;
+        let part = is_internal_part;
+        // Cartes mères ASUS, MSI, ASRock et Gigabyte : éclairage, puis son
+        assert!(part(0x0B05, 0x19AF, "AURA LED Controller", Settings) && part(0x1462, 0x7D75, "MYSTIC LIGHT ", Settings));
+        assert!(part(0x26CE, 0x01A2, "LED Controller", Settings) && part(0x048D, 0x5702, "ITE Device", Settings));
+        assert!(part(0x0DB0, 0xA47C, "USB Audio", Sound) && part(0x0414, 0xA014, "USB Audio", Sound));
+        // Modules Bluetooth, refroidissement, alimentation
+        assert!(part(0x0489, 0xE0E2, "Wireless_Device", Bluetooth) && part(0x0BDA, 0xC852, "Bluetooth Radio", Bluetooth));
+        assert!(part(0x1E71, 0x2007, "NZXT Kraken Base", Settings) && part(0x1B1C, 0x1C07, "HX1000i Power Supply", Settings));
+    }
+
+    #[test]
+    fn vrais_appareils_jamais_caches() {
+        use Functions::*;
+        let part = is_internal_part;
+        // Clés Bluetooth : Realtek 8761 (sans marque, ASUS, TP-Link), CSR
+        for (vid, pid) in [(0x0BDA, 0x8771), (0x0BDA, 0xA728), (0x0B05, 0x190E), (0x2357, 0x0604), (0x0A12, 0x0001)] {
+            assert!(!part(vid, pid, "Bluetooth Radio", Bluetooth), "{vid:04X}:{pid:04X}");
+        }
+        assert!(!part(0x0B05, 0x1A5E, "ROG Delta S", Sound) && !part(0x0D8C, 0x0014, "USB Audio", Sound), "casque, carte son USB");
+        // Éclairages de bureau et écran des mêmes marques
+        assert!(!part(0x1B1C, 0x0C1E, "LS100", Settings) && !part(0x1B1C, 0x0C23, "LT100", Settings) && !part(0x1E71, 0x2002, "HUE 2 Ambient", Settings));
+        assert!(!part(0x1462, 0x3FA4, "MSI Gaming Controller", Settings));
+        // Clé piégée qui se fait passer pour l'éclairage de la carte mère, mais qui sait taper
+        assert!(!part(0x0B05, 0x19AF, "AURA LED Controller", Other));
     }
 
     #[test]

@@ -56,6 +56,20 @@ impl Device {
             ..Default::default()
         }
     }
+    /// Ce qui alimente le PC : le chargeur d'un portable, ou le courant du secteur (PC fixe, avec ou sans onduleur ; portable sans
+    /// batterie). `charge_w` : puissance qui entre dans la batterie
+    pub fn mains(laptop: bool, has_battery: bool, charge_w: Option<f64>) -> Self {
+        let mut d = Device::new("POWER:AC", "power", "", "ac");
+        d.name_key = Some(if laptop && has_battery { "charger" } else { "mains" }.into());
+        d.add_info("charge", match charge_w {
+            Some(w) => w.into(),
+            None if has_battery => "full".into(),
+            None => Value::Null,
+        });
+        d.port_type = Some("power".into());
+        d.watts = charge_w;
+        d
+    }
     /// Ajoute un détail s'il a une valeur (ni nulle, ni texte vide)
     pub fn add_info(&mut self, key: &str, value: impl Into<Value>) {
         let v = value.into();
@@ -293,6 +307,14 @@ pub fn now_iso() -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn chargeur_seulement_pour_un_portable() {
+        let name = |laptop, battery| Device::mains(laptop, battery, None).name_key.unwrap();
+        assert_eq!((name(true, true).as_str(), name(false, false).as_str(), name(false, true).as_str()), ("charger", "mains", "mains"), "portable, PC fixe, PC fixe sur onduleur");
+        assert_eq!(Device::mains(true, true, Some(31.2)).info, [("charge".to_string(), Value::from(31.2))]);
+        assert!(Device::mains(false, false, None).info.is_empty());
+    }
 
     #[test]
     fn dates_iso() {

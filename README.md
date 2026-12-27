@@ -148,6 +148,7 @@ Avant de partager un export sur un forum, cochez **Exports anonymes** dans le me
 - Windows ne communique pas la puissance du chargeur : vous l'indiquez une fois dans le panneau Alimentation. Linux donne celle d'un chargeur USB‑C, et la prise où il est branché, sur beaucoup de portables récents.
 - Sur secteur, seule la recharge de la batterie est mesurée. La consommation du PC est donc **estimée** à partir des mesures faites sur batterie.
 - Seules les prises USB sont connues à l'avance. Une prise HDMI, jack ou Ethernet n'apparaît que lorsqu'elle sert.
+- Les composants reliés en USB à l'intérieur du PC (éclairage, son et Bluetooth de la carte mère, refroidissement, alimentation) ne sont pas affichés. Un appareil qui se ferait passer pour l'un d'eux reste visible dès qu'il sait taper, stocker ou accéder au réseau.
 - Avec un adaptateur USB‑C vers HDMI, le système indique souvent « DisplayPort ».
 - **Linux et la forme des prises** : le noyau ne distingue une prise USB‑C d'une USB‑A que si le PC a un contrôleur USB‑C qui le lui dit, comme la plupart des portables récents. Sinon, RustPorts écrit seulement « USB 3 » ou « USB 2.0 ». Si le fabricant n'a pas décrit les prises du PC, seules celles qui sont occupées apparaissent.
 - **Linux et les écrans USB‑C** : sur ces mêmes portables, Linux dit souvent par quelle prise passe l'image ; RustPorts l'affiche alors directement, sans rien vous demander.

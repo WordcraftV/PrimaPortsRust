@@ -1,9 +1,9 @@
 //! Prises jack du PC : la carte son dit elle-même si quelque chose y est branché.
 use super::sysfs::{names, Root};
-use super::usb::Topology;
 use std::ffi::CString;
 use std::fs;
 use std::os::fd::{AsRawFd, FromRawFd, OwnedFd, RawFd};
+use std::path::Path;
 
 const LIST: libc::c_ulong = 0xC050_5510;
 const READ: libc::c_ulong = 0xC4C8_5512;
@@ -31,11 +31,11 @@ pub fn subscribe(fd: RawFd) -> bool {
     unsafe { libc::ioctl(fd, SUBSCRIBE as _, &mut on) == 0 }
 }
 
-/// Cartes son intégrées au PC (celles des appareils USB sont listées avec eux)
-pub fn cards(root: &Root, usb: Option<&Topology>) -> Vec<u32> {
+/// Cartes son du PC. Celle d'un appareil branché (`plugged`, d'après son dossier) n'en est pas une : elle est listée avec lui.
+pub fn cards(root: &Root, plugged: impl Fn(&Path) -> bool) -> Vec<u32> {
     let mut out: Vec<u32> = names(&root.path("sys/class/sound")).iter().filter_map(|n| n.strip_prefix("card")?.parse().ok()).collect();
     out.sort_unstable();
-    out.retain(|n| usb.is_none_or(|t| fs::canonicalize(root.path("sys/class/sound").join(format!("card{n}"))).is_ok_and(|d| t.owner(&d).is_none())));
+    out.retain(|n| !fs::canonicalize(root.path("sys/class/sound").join(format!("card{n}"))).is_ok_and(|d| plugged(&d)));
     out
 }
 

@@ -132,6 +132,11 @@ pub fn is_laptop(root: &Root) -> bool {
     }
 }
 
+/// PC tout-en-un : fixe, mais avec sa webcam et son Bluetooth montés dans l'écran
+pub fn is_all_in_one(root: &Root) -> bool {
+    read(&root.path("sys/class/dmi/id"), "chassis_type").as_deref() == Some("13")
+}
+
 pub fn power_now() -> PowerNow {
     let r = reading(&supplies(&Root::default()));
     let draw_w = if r.has_battery && !r.on_ac { r.battery.rate.filter(|r| *r < 0).map(|r| (-r as f64 / 100.0).round() / 10.0) } else { None };

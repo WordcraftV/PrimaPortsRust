@@ -252,6 +252,23 @@ test('alimentation : santé de la batterie, et chargeur qui ne suffit pas', asyn
   page.done();
 });
 
+if (TAURI) test('PC fixe : jamais question de chargeur, avec ou sans onduleur', async t => {
+  const page = await open(t), power = page.locator('#power');
+  const show = p => page.evaluate(p => { Object.assign(window.__test.power, p); window.__test.push(); }, p);
+  await show({ laptop: false, hasBattery: false, onAC: true });
+  assert.match(await power.innerText(), /Ce PC n’a pas de batterie/);
+  // Onduleur USB : le système le présente comme une batterie
+  await show({ hasBattery: true, batteryPercent: 100 });
+  let text = await power.innerText();
+  assert.match(text, /Ce PC fixe est sur onduleur[^]*Batterie\s+100 %/);
+  assert.ok(!/chargeur|recharge/i.test(text), text);
+  await show({ onAC: false, drawW: 142, batteryPercent: 93 });   // coupure de courant
+  text = await power.innerText();
+  assert.match(text, /142\s*W/);
+  assert.ok(!/chargeur/i.test(text), text);
+  page.done();
+});
+
 test('appareil qui se déconnecte sans arrêt : une seule bulle, un conseil, un journal lisible', async t => {
   const page = await open(t), toasts = page.locator('.toast'), advice = page.locator('#advice');
   const event = (type, more) => ({ time: new Date('2026-12-22T15:00:00').toISOString(), type, id: 'CLE', name: 'Clé de Jean', category: 'storage', connection: 'usb', port: { type: 'usb-a', usb3: true }, ...more });

@@ -301,11 +301,99 @@ fn pc_fixe_sans_description() {
     pc.input(&i, 5, "Razer Razer DeathAdder V2", "ff0000 0 0 0 0", "1943");
     let s = pc.full();
     assert_eq!((s.computer.maker.as_str(), s.computer.model.as_str()), ("ASRock", "B650M"));
+    assert_eq!(s.device("POWER:AC").unwrap().name_key.as_deref(), Some("mains"), "pas de chargeur");
     assert_eq!(s.ports.iter().map(|p| (p.kind.as_str(), p.usb3)).collect::<Vec<_>>(), [("usb", false)], "type de prise inconnu : ni A ni C");
     let m = find(&s, "Razer DeathAdder V2");
     assert_eq!((m.category.as_str(), m.port_type.as_deref()), ("mouse", Some("usb")));
     assert!(s.power.on_ac && !s.power.has_battery && s.device("POWER:AC").is_some());
     assert_eq!(s.devices.len(), 2, "Bluetooth intégré non listé");
+}
+
+const AMD: &str = "sys/devices/pci0000:00/0000:00:02.1/0000:0b:00.0";
+
+/// Tour montée soi-même : la carte mère dit la même chose (`access`) de toutes ses prises, y compris de celles où sont reliés
+/// ses propres composants. Branchés par l'utilisateur : clavier, souris, casque, SSD.
+fn tower(access: &str) -> Pc {
+    let pc = Pc::new();
+    let usb2: Vec<(u32, &str)> = (1..=12).map(|p| (p, access)).collect();
+    let usb3: Vec<(u32, &str)> = (1..=4).map(|p| (p, access)).collect();
+    pc.attrs("sys/class/dmi/id", "chassis_type=3\nsys_vendor=ASUS\nboard_vendor=ASUSTeK COMPUTER INC.\nboard_name=ROG STRIX B650E-F GAMING WIFI").root_hub(1, AMD, 480, &usb2).root_hub(2, AMD, 10000, &usb3);
+    if access == "hotplug" {
+        for p in 1..=4 {
+            pc.peers((AMD, 1, p), (AMD, 2, p));
+        }
+    }
+    let on = |port: u32, ids: (&str, &str), name: &str, functions: &[(&str, &str, &str)]| {
+        let d = pc.usb(&format!("{AMD}/usb1"), &format!("1-{port}"), ids, 12, &format!("product={name}"));
+        functions.iter().enumerate().map(|(n, f)| pc.interface(&d, n as u32, *f, "")).collect::<Vec<_>>()
+    };
+    const HID: (&str, &str, &str) = ("03", "00", "00");
+    let keyboard = on(5, ("1b1c", "1bb3"), "K70 PRO", &[("03", "01", "01")]);
+    pc.input(&keyboard[0], 3, "K70 PRO", LETTERS, "0");
+    let mouse = on(6, ("046d", "c08b"), "G502 HERO", &[("03", "01", "02")]);
+    pc.input(&mouse[0], 4, "G502 HERO", "ffff0000 0 0 0 0", "1943");
+    on(2, ("0951", "16a4"), "HyperX 7.1 Audio", &[("01", "01", "00"), HID]);
+    let ssd = pc.usb(&format!("{AMD}/usb2"), "2-1", ("04e8", "61f5"), 10000, "product=Portable SSD T7\nserial=S5T7");
+    let disk = format!("{}/host6/target6:0:0/6:0:0:0/block/sdb", pc.interface(&ssd, 0, ("08", "06", "62"), "uas"));
+    pc.attrs(&disk, "size=1953525168\ndev=8:16").attrs(&format!("{disk}/device"), "vendor=Samsung\nmodel=Portable SSD T7").link("sys/block/sdb", &disk);
+    // Dans le boîtier : éclairage, Bluetooth et son de la carte mère, refroidissement, alimentation
+    on(8, ("0b05", "19af"), "AURA LED Controller", &[HID]);
+    on(9, ("0489", "e0e2"), "Wireless_Device", &[("e0", "01", "01"), ("e0", "01", "01")]);
+    on(10, ("0b05", "1a52"), "USB Audio", &[("01", "01", "20"), ("01", "02", "20"), HID]);
+    on(11, ("1e71", "2007"), "NZXT Kraken Base", &[HID]);
+    on(12, ("1b1c", "1c07"), "HX1000i Power Supply", &[HID]);
+    pc
+}
+
+/// Un PC fixe ne montre que ce qui est branché, même si sa carte mère déclare mal ses prises, ou ne les déclare pas
+#[test]
+fn composants_internes_d_un_pc_fixe() {
+    for access in ["hotplug", "unknown"] {
+        let s = tower(access).full();
+        let mut names: Vec<&str> = s.devices.iter().map(|d| d.name.as_str()).collect();
+        names.sort_unstable();
+        assert_eq!(names, ["", "G502 HERO", "HyperX 7.1 Audio", "K70 PRO", "Samsung Portable SSD T7"], "{access}");
+        assert_eq!(s.ports.iter().filter(|p| p.device_id.is_some()).count(), 4, "{access}");
+        // Prises déclarées : les sept qui sont dehors, sans les cinq de l'intérieur ; sinon, celles qui servent
+        assert_eq!(s.ports.len(), if access == "hotplug" { 7 } else { 4 }, "{access}");
+        assert_eq!(s.device("POWER:AC").unwrap().name_key.as_deref(), Some("mains"), "pas de chargeur");
+        assert_eq!((s.power.laptop, s.power.has_battery), (Some(false), false));
+    }
+}
+
+/// Une clé piégée peut prendre le nom et les numéros d'un composant de la carte mère : dès qu'elle sait taper, elle se voit, et
+/// l'utilisateur est prévenu
+#[test]
+fn faux_composant_qui_sait_taper() {
+    for (class, seen_by_kernel) in [(("03", "01", "01"), false), (("03", "00", "00"), true)] {
+        let pc = tower("hotplug");
+        let mut e = Engine::open(pc.0.join("reglages"));
+        e.apply(pc.collect());
+        let fake = pc.usb(&format!("{AMD}/usb1"), "1-7", ("0b05", "19af"), 12, "product=AURA LED Controller\nserial=PIEGE");
+        let i = pc.interface(&fake, 0, class, "usbhid");
+        if seen_by_kernel {
+            pc.input(&i, 9, "AURA LED Controller", LETTERS, "0");
+        }
+        let s = pc.collect();
+        assert_eq!(s.devices.iter().filter(|d| d.name == "AURA LED Controller").count(), 1, "le faux, pas le vrai");
+        assert_eq!(s.keyboards.len(), if seen_by_kernel { 2 } else { 1 });
+        e.apply(s);
+        assert_eq!(e.alerts.iter().any(|a| a.kind == "keyboard"), seen_by_kernel, "prévenu dès que le noyau y voit un clavier");
+    }
+}
+
+/// Tout-en-un : la webcam et le Bluetooth de l'écran ne sont pas branchés ; sur une tour, la même webcam l'est
+#[test]
+fn webcam_d_un_tout_en_un() {
+    for (chassis, seen) in [("13", false), ("3", true)] {
+        let pc = Pc::new();
+        pc.attrs("sys/class/dmi/id", &format!("chassis_type={chassis}")).root_hub(1, AMD, 480, &[(1, "unknown"), (2, "unknown")]);
+        let cam = pc.usb(&format!("{AMD}/usb1"), "1-1", ("0c45", "6366"), 480, "product=HD Webcam");
+        pc.interface(&cam, 0, ("0e", "01", "00"), "uvcvideo");
+        let s = pc.full();
+        assert_eq!(s.devices.iter().any(|d| d.name == "HD Webcam"), seen);
+        assert_eq!(s.power.laptop, Some(false));
+    }
 }
 
 #[test]
@@ -360,10 +448,21 @@ fn telephone_appareil_bloque_et_textes_pieges() {
     assert_eq!(bad.id.matches('\\').count(), 2, "un numéro de série ne peut pas ajouter de niveau : {}", bad.id);
 }
 
-/// Écrit dans le dossier $FAUX_PC un faux portable complet : station et ses appareils, écran, chargeur, clé USB
+/// Écrit dans le dossier $FAUX_PC un faux portable complet : station et ses appareils, écran, chargeur, clé USB. Avec $TOUR, un
+/// PC fixe : ses composants internes, deux écrans, le réseau par câble
 #[test]
 #[ignore]
 fn ecrire_un_faux_pc() {
+    let to = std::env::var("FAUX_PC").expect("dossier où écrire");
+    let write = |pc: &Pc| assert!(std::process::Command::new("cp").args(["-a", &format!("{}/.", pc.0.display()), &to]).status().unwrap().success());
+    if std::env::var("TOUR").is_ok() {
+        let pc = tower("hotplug");
+        let (card, lan) = ("sys/devices/pci0000:00/0000:00:01.1/0000:01:00.0", "sys/devices/pci0000:00/0000:00:02.2/0000:0c:00.0");
+        pc.screen(card, 1, "DP-1", "DELL S2721DGF").screen(card, 1, "HDMI-A-1", "LG ULTRAGEAR");
+        let net = format!("{lan}/net/enp12s0");
+        pc.attrs(&net, "carrier=1\noperstate=up\nspeed=1000\nifindex=2\naddress=e8:9c:25:11:22:33").file(&format!("{net}/uevent"), "INTERFACE=enp12s0\n").link(&format!("{net}/device"), lan).link("sys/class/net/enp12s0", &net);
+        return write(&pc);
+    }
     let pc = laptop();
     with_dock(&pc);
     with_charger(&pc, 1);
@@ -373,8 +472,7 @@ fn ecrire_un_faux_pc() {
     let i = pc.interface(&key, 0, ("08", "06", "50"), "usb-storage");
     let disk = format!("{i}/host6/target6:0:0/6:0:0:0/block/sdb");
     pc.attrs(&disk, "size=125031680\nremovable=1\ndev=8:16").attrs(&format!("{disk}/device"), "vendor=SanDisk \nmodel=Extreme         ").link("sys/block/sdb", &disk);
-    let to = std::env::var("FAUX_PC").expect("dossier où écrire");
-    assert!(std::process::Command::new("cp").args(["-a", &format!("{}/.", pc.0.display()), &to]).status().unwrap().success());
+    write(&pc);
 }
 
 /// Un PC virtuel ou un conteneur n'a presque rien dans /sys

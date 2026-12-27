@@ -18,7 +18,8 @@ pub mod system {
 pub struct Collector {
     root: Root,
     computer: Option<Computer>,
-    laptop: Option<bool>,
+    /// Portable ; d'un seul bloc (portable ou tout-en-un)
+    shape: Option<(bool, bool)>,
     /// Appareil USB (« 1-4.2 ») → numéro de branchement et identifiant, gardé tant qu'il reste branché
     ids: HashMap<String, (i64, String)>,
 }
@@ -52,13 +53,16 @@ impl Collector {
     }
     /// Lit une autre arborescence que celle du PC (essais)
     pub fn at(dir: impl Into<std::path::PathBuf>) -> Self {
-        Collector { root: Root::at(dir), computer: None, laptop: None, ids: HashMap::new() }
+        Collector { root: Root::at(dir), computer: None, shape: None, ids: HashMap::new() }
     }
 
     pub fn collect(&mut self) -> Snapshot {
         let root = self.root.clone();
         let root = &root;
-        let laptop = *self.laptop.get_or_insert_with(|| power::is_laptop(root));
+        let (laptop, one_piece) = *self.shape.get_or_insert_with(|| {
+            let laptop = power::is_laptop(root);
+            (laptop, laptop || power::is_all_in_one(root))
+        });
         let usb = Topology::read(root);
         let sockets = typec::read_all(root);
         let supplies = power::supplies(root);
@@ -66,7 +70,7 @@ impl Collector {
         let id = |d: &Usb| self.ids[&d.name].1.clone();
 
         // ------------------------------------------------------------ prises du PC
-        let (mut ports, lane_port, socket_port) = find_ports(&usb, &sockets, laptop);
+        let (mut ports, lane_port, socket_port) = find_ports(&usb, &sockets, one_piece);
         let place = |d: &Usb| -> Place {
             let chain = usb.chain(d);
             let lane = usb.lane(d);
@@ -104,7 +108,7 @@ impl Collector {
 
         let mut devices: Vec<Device> = Vec::new();
         let mut keyboards: Vec<Keyboard> = Vec::new();
-        let external: Vec<&Usb> = usb.devices.iter().filter(|d| !d.is_hub() && !d.is_billboard() && usb.is_external(d, laptop)).collect();
+        let external: Vec<&Usb> = usb.devices.iter().filter(|d| !d.is_hub() && !d.is_billboard() && usb.is_external(d, one_piece)).collect();
         let adapters = net::adapters(root);
 
         // ------------------------------------------------------------ appareils USB
@@ -212,7 +216,7 @@ impl Collector {
         }
 
         // ------------------------------------------------------------ prises jack du PC
-        let jacks = if root.is_real() { audio::jacks(&audio::cards(root, Some(&usb))) } else { vec![] };
+        let jacks = if root.is_real() { audio::jacks(&audio::cards(root, |d| usb.owner(d).is_some_and(|u| usb.is_external(u, one_piece)))) } else { vec![] };
         for j in audio::plugged(&jacks) {
             let mut d = Device::new(format!("JACK:{}", j.name), "audio", j.name, "jack");
             d.name_key = Some(if j.input { "jackIn" } else { "jackOut" }.into());
@@ -273,7 +277,7 @@ impl Collector {
             }
             match (a.kind, owner) {
                 (net::NetKind::Wired, Some(u)) => {
-                    if usb.is_external(u, laptop) {
+                    if usb.is_external(u, one_piece) {
                         set_usb_info(&mut d, u, &mut ports);
                     } else {
                         d.port_type = Some("ethernet".into());
@@ -306,16 +310,7 @@ impl Collector {
         let out_w = r.battery.rate.filter(|w| *w < 0).map(|w| r1(-(w as f64) / 1000.0));
         let (draw_w, drain_w) = if r.on_ac { (None, out_w) } else { (out_w, None) };
         if r.on_ac {
-            let mut d = Device::new("POWER:AC", "power", "", "ac");
-            d.add_info("charge", match charge_w {
-                Some(w) => json!(w),
-                None if r.has_battery => json!("full"),
-                None => Value::Null,
-            });
-            d.name_key = Some("charger".into());
-            d.port_type = Some("power".into());
-            d.watts = charge_w;
-            devices.push(d);
+            devices.push(Device::mains(laptop, r.has_battery, charge_w));
         }
         // Prise USB‑C par laquelle le PC est alimenté, s'il n'y en a qu'une
         let feeding: Vec<&typec::TypeC> = sockets.iter().filter(|t| t.powers_pc && r.on_ac).collect();
@@ -395,15 +390,17 @@ fn hub_name(h: &Usb) -> String {
 
 /// Prises du PC : voies USB réunies par prise physique, puis prises USB‑C que seul leur contrôleur connaît.
 /// Renvoie aussi la prise de chaque voie, et celle de chaque connecteur USB‑C.
-fn find_ports(usb: &Topology, sockets: &[typec::TypeC], laptop: bool) -> (Vec<Port>, HashMap<usize, usize>, HashMap<String, usize>) {
+fn find_ports(usb: &Topology, sockets: &[typec::TypeC], one_piece: bool) -> (Vec<Port>, HashMap<usize, usize>, HashMap<String, usize>) {
     let lanes = &usb.lanes;
     // Une voie dont le fabricant ne dit rien n'apparaît que si un appareil externe y est branché
     let shown = |i: usize| match lanes[i].access {
         _ if lanes[i].external => false,
         Access::Outside => true,
         Access::Inside => false,
-        Access::Unknown => lanes[i].device.as_deref().and_then(|n| usb.device(n)).is_some_and(|d| usb.is_external(d, laptop)),
+        Access::Unknown => lanes[i].device.as_deref().and_then(|n| usb.device(n)).is_some_and(|d| usb.is_external(d, one_piece)),
     };
+    // Prise interne de la carte mère, occupée par un composant du PC
+    let inside = |i: usize| !lanes[i].external && lanes[i].device.as_deref().and_then(|n| usb.device(n)).is_some_and(|d| usb.is_part(d));
     // Même prise : voies que le noyau dit jumelles, même connecteur USB‑C, ou même emplacement déclaré. Beaucoup de PC
     // donnent le même emplacement à toutes leurs prises : il ne compte que s'il désigne une voie USB 2 et ses voies USB 3.
     let mut group: Vec<usize> = (0..lanes.len()).collect();
@@ -427,7 +424,7 @@ fn find_ports(usb: &Topology, sockets: &[typec::TypeC], laptop: bool) -> (Vec<Po
     let (mut ports, mut lane_port, mut socket_port) = (Vec::<Port>::new(), HashMap::new(), HashMap::new());
     for g in 0..lanes.len() {
         let of: Vec<usize> = (0..lanes.len()).filter(|&i| group[i] == g).collect();
-        if of.is_empty() || !of.iter().any(|&i| shown(i)) {
+        if !of.iter().any(|&i| shown(i)) || of.iter().any(|&i| inside(i)) {
             continue;
         }
         let kind = if of.iter().any(|&i| lanes[i].typec.is_some()) {

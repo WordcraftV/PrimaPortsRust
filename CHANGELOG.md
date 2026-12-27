@@ -1,5 +1,13 @@
 # Journal des changements
 
+## 2.7.1 — Plus juste sur les PC fixes
+
+- **Pas de chargeur sur un PC fixe** (Windows et Linux) : RustPorts parle d'« Alimentation secteur ». Avec un onduleur USB, le panneau Alimentation ne demande plus la puissance du chargeur ni de le débrancher, et un onduleur qui se teste ne passe plus pour un chargeur trop faible.
+- **Composants internes** (Windows et Linux) : l'éclairage, le son et le Bluetooth de la carte mère, le refroidissement et l'alimentation reliés en USB à l'intérieur du boîtier n'apparaissent plus comme des appareils branchés, ni la prise interne qu'ils occupent. Beaucoup de cartes mères la déclarent à tort comme accessible.
+- **Sans rien cacher de suspect** : un appareil qui se fait passer pour l'un de ces composants reste visible dès qu'il sait taper, stocker ou accéder au réseau, et l'alerte « Nouveau clavier » fonctionne toujours.
+- **Carte son de la carte mère reliée en USB** : ses prises jack comptent maintenant comme celles du PC.
+- **PC tout-en-un sous Linux** : sa webcam et son Bluetooth ne passent plus pour des appareils branchés.
+
 ## 2.7.0 — RustPorts arrive sous Linux
 
 - **Version Linux** : paquets `.deb` (Ubuntu, Linux Mint, Debian) et `.rpm` (Fedora). Mêmes fonctions et même interface que sous Windows : prises, appareils, écrans, stations d'accueil, réseau en direct, batterie, conseils, alerte de clavier inconnu, éjection depuis l'icône. Aucun droit administrateur.

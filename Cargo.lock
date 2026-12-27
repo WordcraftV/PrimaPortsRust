@@ -2949,7 +2949,7 @@ dependencies = [
 
 [[package]]
 name = "rustports"
-version = "2.7.0"
+version = "2.7.1"
 dependencies = [
  "ksni",
  "rustports-core",
@@ -2967,7 +2967,7 @@ dependencies = [
 
 [[package]]
 name = "rustports-core"
-version = "2.7.0"
+version = "2.7.1"
 dependencies = [
  "libc",
  "serde",
@@ -2978,7 +2978,7 @@ dependencies = [
 
 [[package]]
 name = "rustports-tray-windows"
-version = "2.7.0"
+version = "2.7.1"
 dependencies = [
  "tauri",
 ]
