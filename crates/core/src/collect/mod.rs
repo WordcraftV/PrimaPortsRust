@@ -7,7 +7,7 @@ pub mod usb;
 use crate::decode::video_input;
 use crate::live::EjectResult;
 use crate::model::{now_iso, Computer, Device, Keyboard, Link, Port, Power, Snapshot};
-use crate::names::{bluetooth_category, contains_any, is_gamepad_name, is_internal_part, starts_with_ci, usb_ids, vendor_name, Functions};
+use crate::names::{bluetooth_category, contains_any, is_gamepad_name, is_internal_part, starts_with_ci, usb_ids, vendor_name, windows_functions, Functions};
 use crate::win::{self, DevInfo, Key};
 use serde_json::{json, Value};
 use std::collections::{HashMap, HashSet};
@@ -189,28 +189,13 @@ impl Collector {
         let lane_index: HashMap<String, usize> = lanes.iter().enumerate().map(|(i, l)| (format!("{}|{}", l.hub.to_uppercase(), l.port), i)).collect();
         // Composants du PC reliés en USB à l'intérieur du boîtier (éclairage, son ou Bluetooth de la carte mère…) : ni eux, ni la
         // prise interne qu'ils occupent n'ont à apparaître, même si le fabricant la déclare accessible
-        let functions = |r: &Node| {
-            // Ses propres fonctions, sans ce qui est relié sans fil à un adaptateur Bluetooth
-            let own: Vec<String> = descendants(r).into_iter().filter(|k| starts_with_ci(&k.id, "USB\\") || starts_with_ci(&k.id, "HID\\VID_")).chain(std::iter::once(r)).filter_map(|k| Some(k.class.as_ref()?.to_lowercase())).collect();
-            let has = |c: &str| own.iter().any(|x| x == c);
-            let only = |allowed: &[&str]| own.iter().all(|c| allowed.contains(&c.as_str()));
-            if has("bluetooth") && only(&["bluetooth", "usb"]) {
-                Functions::Bluetooth
-            } else if has("media") && only(&["media", "hidclass", "usb"]) {
-                Functions::Sound
-            } else if only(&["hidclass", "usb", "usbdevice"]) {
-                Functions::Settings
-            } else {
-                Functions::Other
-            }
-        };
         let mut parts: HashSet<String> = HashSet::new();
         for r in &all {
             let Some((vid, pid)) = usb_ids(&r.id) else { continue };
             let lane = r.parent.as_ref().and_then(|p| lane_index.get(&format!("{}|{}", p.to_uppercase(), r.address))).copied();
             // Dans une station Thunderbolt, rien n'est un composant du PC
             let direct = lane.filter(|&i| lanes[i].hub_is_root && !ext_root.contains_key(&lanes[i].hub.to_uppercase()));
-            let what = functions(r);
+            let what = windows_functions(r.class.as_deref(), descendants(r).into_iter().map(|k| (k.id.as_str(), k.class.as_deref())));
             let product = r.bus_desc.as_ref().or(r.name.as_ref()).map_or("", String::as_str);
             // Son : seulement sur la carte mère elle-même, car une station d'accueil a aussi une carte son sans nom
             if !is_internal_part(vid, pid, product, what) || (what == Functions::Sound && direct.is_none()) {

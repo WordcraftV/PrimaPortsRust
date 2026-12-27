@@ -382,6 +382,24 @@ fn faux_composant_qui_sait_taper() {
     }
 }
 
+/// De même pour un disque ou une carte réseau
+#[test]
+fn faux_composant_disque_ou_reseau() {
+    let pc = tower("hotplug");
+    let key = pc.usb(&format!("{AMD}/usb1"), "1-7", ("0b05", "19af"), 480, "product=AURA LED Controller\nserial=PIEGE");
+    let disk = format!("{}/host7/target7:0:0/7:0:0:0/block/sdc", pc.interface(&key, 0, ("08", "06", "50"), "usb-storage"));
+    pc.attrs(&disk, "size=2048\nremovable=1\ndev=8:32").link("sys/block/sdc", &disk);
+    // Module Bluetooth en apparence, avec une carte réseau (RNDIS) en plus
+    let radio = pc.usb(&format!("{AMD}/usb1"), "1-1", ("0489", "e0e2"), 480, "product=Wireless_Device\nserial=PIEGE");
+    pc.interface(&radio, 0, ("e0", "01", "01"), "btusb");
+    let i = pc.interface(&radio, 1, ("e0", "01", "03"), "rndis_host");
+    pc.attrs(&format!("{i}/net/usb0"), "carrier=1\nifindex=9").file(&format!("{i}/net/usb0/uevent"), "INTERFACE=usb0\n").link(&format!("{i}/net/usb0/device"), &i).link("sys/class/net/usb0", &format!("{i}/net/usb0"));
+    let s = pc.full();
+    let (disk, net) = (find(&s, "AURA LED Controller"), find(&s, "Wireless_Device"));
+    assert_eq!((disk.category.as_str(), disk.port_ref.is_some()), ("storage", true));
+    assert_eq!((net.category.as_str(), net.connection.as_str(), net.port_ref.is_some()), ("network", "usb-tether", true));
+}
+
 /// Tout-en-un : la webcam et le Bluetooth de l'écran ne sont pas branchés ; sur une tour, la même webcam l'est
 #[test]
 fn webcam_d_un_tout_en_un() {

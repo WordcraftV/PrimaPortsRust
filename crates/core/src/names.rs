@@ -54,6 +54,24 @@ pub enum Functions {
     Other,
 }
 
+/// Ce qu'un appareil USB sait faire sous Windows, d'après sa famille et celle de tout ce qui en dépend : (identifiant, famille)
+pub fn windows_functions<'a>(own: Option<&'a str>, below: impl Iterator<Item = (&'a str, Option<&'a str>)>) -> Functions {
+    // Relié sans fil à un adaptateur Bluetooth, ou ajouté par Windows (sorties audio…) : ce ne sont pas ses fonctions
+    const NOT_ITS_OWN: [&str; 4] = ["BTH", "HID\\{", "SWD\\", "SWC\\"];
+    let classes: Vec<String> = below.filter(|(id, _)| !NOT_ITS_OWN.iter().any(|p| starts_with_ci(id, p))).filter_map(|(_, c)| c).chain(own).map(str::to_lowercase).collect();
+    let has = |c: &str| classes.iter().any(|x| x == c);
+    let only = |allowed: &[&str]| classes.iter().all(|c| allowed.contains(&c.as_str()));
+    if has("bluetooth") && only(&["bluetooth", "usb"]) {
+        Functions::Bluetooth
+    } else if has("media") && only(&["media", "hidclass", "usb"]) {
+        Functions::Sound
+    } else if only(&["hidclass", "usb", "usbdevice"]) {
+        Functions::Settings
+    } else {
+        Functions::Other
+    }
+}
+
 /// Composant monté dans le boîtier et relié en USB à la carte mère : éclairage, son, Bluetooth, refroidissement, alimentation.
 /// Beaucoup de cartes mères de PC fixes déclarent sa prise comme accessible, ou n'en disent rien : il semblerait branché.
 ///
@@ -148,6 +166,23 @@ mod tests {
         for other in [r"USB\VID_0B05&PID_19AF&MI_02\7&1", r"USB\ROOT_HUB30\4&1", r"HID\VID_0B05&PID_19AF\1", r"USB\VID_0B05&PID_19AF", r"USB\VID_0B05&PID_é9AF\1", ""] {
             assert_eq!(usb_ids(other), None, "{other}");
         }
+    }
+
+    #[test]
+    fn fonctions_vues_par_windows() {
+        let what = |own: &'static str, below: &[(&'static str, &'static str)]| windows_functions(Some(own), below.iter().map(|(id, c)| (*id, Some(*c))));
+        let aura = ("HID\\VID_0B05&PID_19AF\\7&1", "HIDClass");
+        assert_eq!(what("HIDClass", &[aura]), Functions::Settings);
+        // Faux éclairage : clavier, disque ou carte réseau en plus
+        assert_eq!(what("HIDClass", &[aura, ("HID\\VID_0B05&PID_19AF\\7&2", "Keyboard")]), Functions::Other);
+        assert_eq!(what("USB", &[("USBSTOR\\DISK&VEN_X\\1", "DiskDrive")]), Functions::Other);
+        assert_eq!(what("USB", &[("USB\\VID_0B05&PID_19AF&MI_00\\7&3", "Net")]), Functions::Other);
+        assert_eq!(what("SCSIAdapter", &[]), Functions::Other);
+        // Module Bluetooth auquel sont reliés un clavier, un casque et un partage de connexion
+        let paired = [("BTH\\MS_BTHPAN\\1", "Net"), ("BTHENUM\\DEV_1\\1", "Bluetooth"), ("HID\\{00001124-0000-1000-8000-00805F9B34FB}_VID&0002046D\\1", "Keyboard"), ("BTHHFENUM\\X\\1", "MEDIA")];
+        assert_eq!(what("Bluetooth", &paired), Functions::Bluetooth);
+        // Son de la carte mère : ses sorties sont ajoutées par Windows
+        assert_eq!(what("USB", &[("USB\\VID_0DB0&PID_A47C&MI_00\\1", "MEDIA"), ("USB\\VID_0DB0&PID_A47C&MI_05\\1", "HIDClass"), ("SWD\\MMDEVAPI\\{0.0.0}", "AudioEndpoint")]), Functions::Sound);
     }
 
     #[test]

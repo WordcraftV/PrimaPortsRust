@@ -104,7 +104,8 @@ impl Usb {
     /// Ce qu'il sait faire, d'après les fonctions qu'il déclare (0xFE : mise à jour de son micrologiciel)
     fn functions(&self) -> Functions {
         let only = |allowed: fn(&Interface) -> bool| !self.interfaces.is_empty() && self.interfaces.iter().all(allowed);
-        if self.is_bluetooth() && only(|i| matches!((i.class, i.sub), (0xE0, 1) | (0xFE, _))) {
+        // Même classe pour une carte réseau RNDIS (0xE0, 1, 3) : le protocole compte
+        if self.is_bluetooth() && only(|i| matches!((i.class, i.sub, i.proto), (0xE0, 1, 1 | 4) | (0xFE, _, _))) {
             Functions::Bluetooth
         } else if self.interfaces.iter().any(|i| (i.class, i.proto) == (3, 1)) {
             Functions::Other // clavier
