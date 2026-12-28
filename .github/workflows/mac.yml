@@ -1,54 +1,100 @@
-# Provisoire : préparation de la version Mac (relevés sur de vrais macOS). Retiré une fois la version prête.
-name: Mac (essais)
+# À part des autres contrôles : GitHub manque souvent de Mac. Quand aucun ne se libère au bout d'un quart d'heure, il annule le
+# travail ; il suffit de le relancer (« Re-run failed jobs »), sans refaire Windows et Linux.
+name: Mac
 
 on:
   push:
-    branches: [RustMain]
-    paths: ['.github/workflows/mac.yml', 'tools/mac/**', 'crates/core/src/mac/**', 'src-tauri/**']
+  pull_request:
+  workflow_dispatch:
 
 permissions:
   contents: read
 
+# Un nouvel envoi remplace le précédent : inutile d'occuper un Mac pour une version dépassée
 concurrency:
-  group: mac-essais-${{ github.sha }}
+  group: mac-${{ github.ref }}
   cancel-in-progress: true
 
+# Modules externes figés sur un commit précis : une étiquette comme « v4 » peut être déplacée par quelqu'un d'autre.
+
 jobs:
-  fichier:
-    name: ${{ matrix.os }}
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [macos-26-intel, macos-26, macos-15]
-    runs-on: ${{ matrix.os }}
-    timeout-minutes: 70
+  # De faux Mac, sur une machine Linux : les Mac sont rares et lents, pas la peine si ces essais échouent déjà
+  sans-mac:
+    name: Essais sans Mac
+    runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           persist-credentials: false
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
-          key: mac-fichier
-          cache-on-failure: true
+          node-version: 22
+      - run: npm test
+      - run: cargo test -p rustports-core
+
+  mac:
+    name: Image disque et tests
+    # GitHub manque surtout de Mac à puce Apple. Construit sur un Mac Intel, le fichier marche sur les deux
+    needs: sans-mac
+    runs-on: macos-26-intel
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 22
+          cache: npm
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+        with:
+          cache-on-failure: true   # ce Mac est lent : ce qui est compilé n'est pas à refaire
       - run: rustup target add aarch64-apple-darwin x86_64-apple-darwin
       - run: npm ci
-      - name: Image disque
+      - run: npm test
+      - name: Image disque, pour les puces Apple et Intel
         run: tools/build-mac.sh out
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
-          name: RustPorts-mac-${{ matrix.os }}
+          name: RustPorts-mac
           path: out/*
           if-no-files-found: error
-      - name: Comme un utilisateur
-        run: tools/check-mac.sh out/*.dmg images
-        timeout-minutes: 10
-      - name: Notifications et Dock
+      - name: Tests Rust (cœur, collecteur sur de faux Mac, éjection de vraies images disque)
+        run: cargo test --workspace -- --nocapture
+      - name: Collecteur lancé seul, et sa vitesse
+        run: |
+          cargo build --release -p rustports-core --bin rustports-collect
+          target/release/rustports-collect | python3 -c "import json,sys; s=json.load(sys.stdin); assert s['computer']['model'], 'Collecte vide'; print(s['computer']['model'], s['computer']['os'], len(s['devices']), 'appareil(s)', len(s['ports']), 'prise(s)')"
+          target/release/rustports-collect --bench 30
+
+  # Le fichier que l'on télécharge, installé puis utilisé
+  mac-usage:
+    name: Comme un utilisateur
+    needs: mac
+    runs-on: macos-26-intel
+    permissions:
+      contents: read
+      actions: read   # relire les fichiers construits
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - name: Installation, fenêtre, menus, fermeture, démarrage avec la session, hors ligne, mémoire
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh run download "$GITHUB_RUN_ID" --name RustPorts-mac --dir out --repo "$GITHUB_REPOSITORY"
+          tools/check-mac.sh out/*.dmg images
+      - name: Provisoire, notifications et Dock
         if: always()
         run: bash tools/mac/essai.sh
         timeout-minutes: 6
-      - name: Images
+      - name: Provisoire, images
         if: always()
-        run: for f in images/*.png; do sips -Z 1200 -s format jpeg -s formatOptions 60 "$f" --out "${f%.png}.jpg" >/dev/null; echo "JPG64 $(basename "$f" .png) $(base64 -i "${f%.png}.jpg" | tr -d '\n')"; done
-      - name: Essais du cœur
-        run: cargo test -p rustports-core -- --nocapture 2>&1 | tail -60
-        timeout-minutes: 15
+        run: for f in images/*.png; do sips -Z 1200 -s format jpeg -s formatOptions 60 "$f" --out /tmp/i.jpg >/dev/null; echo "JPG64 $(basename "$f" .png) $(base64 -i /tmp/i.jpg | tr -d '\n')"; done
+      - if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: interne-images-mac
+          path: images/
+          retention-days: 7

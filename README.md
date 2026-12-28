@@ -107,7 +107,7 @@ sudo dnf install ./RustPorts-*.rpm
 
 ## Installation sur Mac
 
-1. Téléchargez **`RustPorts-x.y.z.dmg`** dans la [dernière version](https://github.com/WordcraftV/PrimaPortsRust/releases?q=RustPorts&expanded=true) (pas encore publiée : en attendant, fichier « RustPorts-mac » en bas de la [dernière construction réussie](https://github.com/WordcraftV/PrimaPortsRust/actions/workflows/ci.yml?query=branch%3ARustMain+is%3Asuccess), avec un compte GitHub).
+1. Téléchargez **`RustPorts-x.y.z.dmg`** dans la [dernière version](https://github.com/WordcraftV/PrimaPortsRust/releases?q=RustPorts&expanded=true) (pas encore publiée : en attendant, fichier « RustPorts-mac » en bas de la [dernière construction réussie](https://github.com/WordcraftV/PrimaPortsRust/actions/workflows/mac.yml?query=branch%3ARustMain+is%3Asuccess), avec un compte GitHub).
 2. Ouvrez-le, puis glissez **RustPorts** dans le dossier **Applications**.
 3. Ouvrez RustPorts depuis ce dossier. La première fois, macOS le bloque : l'application n'est pas enregistrée chez Apple, ce qui demande un compte payant. Cliquez sur **Terminé**, puis allez dans **Réglages Système** → **Confidentialité et sécurité** et, tout en bas, cliquez sur **Ouvrir quand même** (ce bouton n'apparaît que dans l'heure qui suit). macOS ne le redemandera plus pour cette version.
 
@@ -226,7 +226,7 @@ Outils :
 - `tools/check-linux.py` essaie la version Linux comme un utilisateur : dans un PC virtuel, il branche un clavier, une clé USB et un chargeur, éjecte la clé, et vérifie que rien ne sort sur le réseau ;
 - `tools/build-mac.sh` construit l'image disque du Mac, pour les puces Apple et Intel ; `tools/check-mac.sh` l'installe et l'essaie.
 
-À chaque envoi sur GitHub, l'intégration continue (`.github/workflows/ci.yml`) lance les tests et le collecteur sous Windows, Linux et macOS, puis construit l'installeur, la version portable, les paquets et l'image disque (téléchargeables dans l'onglet *Actions*). Le workflow `bench.yml` mesure côte à côte la consommation de la version 1.3.0 (Electron) et de la version Rust.
+À chaque envoi sur GitHub, l'intégration continue (`.github/workflows/ci.yml` pour Windows et Linux, `mac.yml` pour le Mac) lance les tests et le collecteur sur les trois systèmes, puis construit l'installeur, la version portable, les paquets et l'image disque (téléchargeables dans l'onglet *Actions*). Le workflow `bench.yml` mesure côte à côte la consommation de la version 1.3.0 (Electron) et de la version Rust.
 
 **Publier une version** : mettre à jour `version` dans `package.json` (et `Cargo.toml`), puis sur GitHub *Releases* → *Draft a new release*, créer un tag qui contient ce numéro (ex. `v2.0.0`) et publier. Le workflow `.github/workflows/release.yml` construit l'application depuis ce tag et ajoute à la release l'installeur, la version portable, les paquets Linux, l'image disque du Mac et leurs empreintes SHA‑256. Pour une release déjà publiée : *Actions* → *Release* → *Run workflow*.
 
