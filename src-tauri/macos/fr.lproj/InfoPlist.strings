@@ -1,0 +1,2 @@
+NSLocationUsageDescription = "macOS ne donne le nom de votre réseau Wi-Fi qu’aux applications autorisées à utiliser la localisation. RustPorts lit ce nom, jamais votre position.";
+NSLocationWhenInUseUsageDescription = "macOS ne donne le nom de votre réseau Wi-Fi qu’aux applications autorisées à utiliser la localisation. RustPorts lit ce nom, jamais votre position.";

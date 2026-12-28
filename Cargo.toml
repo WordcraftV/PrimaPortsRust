@@ -1,5 +1,5 @@
 [workspace]
-members = ["crates/core", "crates/tray-windows", "src-tauri"]
+members = ["crates/core", "crates/tray-native", "src-tauri"]
 resolver = "2"
 
 [workspace.package]

@@ -4,7 +4,7 @@ name: Mac (essais)
 on:
   push:
     branches: [RustMain]
-    paths: ['.github/workflows/mac.yml', 'tools/mac/**', 'crates/core/src/mac/**']
+    paths: ['.github/workflows/mac.yml', 'tools/mac/**', 'crates/core/src/mac/**', 'src-tauri/**']
 
 permissions:
   contents: read
@@ -19,9 +19,9 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [macos-26-intel, macos-26, macos-15-intel]
+        os: [macos-26-intel, macos-26, macos-15-intel, macos-15]
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 15
+    timeout-minutes: 35
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
@@ -29,4 +29,10 @@ jobs:
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         with:
           key: mac-essais
+      - run: rustup target add aarch64-apple-darwin x86_64-apple-darwin
       - run: bash tools/mac/essai.sh
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: RustPorts-mac-${{ matrix.os }}
+          path: target/universal-apple-darwin/release/bundle/dmg/*.dmg
+          retention-days: 3

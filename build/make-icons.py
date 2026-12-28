@@ -33,6 +33,27 @@ def render(size: int) -> Image.Image:
     return draw(size).resize((size, size), Image.LANCZOS)
 
 
+def mac_app() -> Image.Image:
+    """Icône du Mac : même dessin, à la taille et avec les marges que prévoit Apple (824 points sur 1024)."""
+    icon = Image.new("RGBA", (S, S), (0, 0, 0, 0))
+    body = draw(1024).crop((32, 32, S - 32, S - 32)).resize((824, 824), Image.LANCZOS)
+    icon.alpha_composite(body, (100, 100))
+    return icon
+
+
+def mac_tray() -> Image.Image:
+    """Barre des menus du Mac : une seule couleur, que macOS teinte lui-même (18 points, en double définition)."""
+    img = Image.new("RGBA", (S, S), (0, 0, 0, 0))
+    d = ImageDraw.Draw(img)
+    black = (0, 0, 0, 255)
+    d.rounded_rectangle([72, 330, 952, 810], radius=150, outline=black, width=92)
+    d.rounded_rectangle([290, 528, 734, 612], radius=42, fill=black)
+    # voyant, détaché de la prise par un espace vide
+    d.ellipse([690, 150, 1014, 474], fill=(0, 0, 0, 0))
+    d.ellipse([752, 212, 952, 412], fill=black)
+    return img.resize((36, 36), Image.LANCZOS)
+
+
 def main():
     # Icônes de l'application Tauri (installeur, exe, fenêtre, zone de notification)
     icons = ROOT / "src-tauri" / "icons"
@@ -42,6 +63,8 @@ def main():
     render(256).save(icons / "128x128@2x.png")
     render(256).save(icons / "icon.png")
     render(32).save(icons / "tray.png")
+    mac_tray().save(icons / "tray-mac.png")
+    mac_app().save(icons / "icon.icns", sizes=[(n, n) for n in (16, 32, 64, 128, 256, 512, 1024)])
     sizes = [16, 24, 32, 48, 64, 128, 256]
     big = render(256)
     big.save(icons / "icon.ico", sizes=[(s, s) for s in sizes],

@@ -239,11 +239,13 @@ impl Collector {
             if edid.year > 1990 {
                 d.add_info("made", json!({ "year": edid.year, "week": edid.week }));
             }
-            if conn == "dp" && s.socket.is_none() && ports.iter().any(|p| p.kind == "usb-c") {
-                d.add_info("note", "usbc-dp");
+            // Aucun Mac récent n'a de prise DisplayPort : l'image passe forcément par une prise USB‑C, même si macOS ne dit pas laquelle
+            let hidden = conn == "dp" && s.socket.is_none();
+            if hidden {
+                d.add_info("note", "usbc-which");
             }
             d.add_info("mode", s.shown.mode.map(|m| m.info()).unwrap_or(Value::Null));
-            d.port_type = Some(conn.into());
+            d.port_type = Some(if hidden { "usb-c" } else { conn }.into());
             match s.socket.and_then(|x| Some((x, socket_port[x]?))) {
                 Some((x, p)) if sockets[x].kind == Kind::Hdmi => {
                     d.port_ref = Some(ports[p].id.clone());
@@ -427,7 +429,7 @@ fn raw(r: &Registry) -> Value {
     };
     let node = |n: &Node| {
         let props: serde_json::Map<String, Value> = n.props.0.iter().filter(|(k, _)| keep(k)).map(|(k, v)| (k.clone(), scrub(v.json(), &keep))).collect();
-        json!({ "of": n.of, "class": n.class, "props": props, "above": r.above(n).iter().take(6).filter_map(|id| r.steps.get(id)).map(|s| format!("{} {}", s.class, s.name)).collect::<Vec<_>>() })
+        json!({ "of": n.of, "class": n.class, "props": props, "above": r.above(n).iter().take(6).filter_map(|id| r.steps.get(id)).map(|s| if s.class == usb::DEVICE { s.class.clone() } else { format!("{} {}", s.class, s.name) }).collect::<Vec<_>>() })
     };
     let wanted = [sockets::SOCKET, sockets::TRANSPORT, sockets::SOURCE, usb::PORT, thunderbolt::SWITCH, power::BATTERY, display::FRAMEBUFFER];
     Value::Array(wanted.iter().flat_map(|c| r.all(c)).take(160).map(node).collect())

@@ -184,6 +184,45 @@ test('raccourci déjà pris : le précédent reste choisi', async t => {
   page.done();
 });
 
+// Réponses propres au Mac
+if (TAURI) test('Mac : ses boutons de fenêtre, touche ⌘, prises placées d’office, MagSafe, consommation mesurée', async t => {
+  const page = await open(t);
+  assert.equal(await page.locator('.winctl').isVisible(), true, 'boutons dessinés par l’interface sous Windows');
+  await page.evaluate(() => {
+    const T = window.__test;
+    Object.assign(T.state, { os: 'macos', misplaced: true });
+    Object.assign(T.power, { onAC: true, charging: true, chargeW: 15.3, loadW: 9.1, chargerW: 35, chargerSeenW: 35 });
+    const mac = snap => ({
+      ...snap, ports: [
+        { id: 'mac|USB-C@1', type: 'usb-c', usb3: true, thunderbolt: true, n: 1, place: 'left-front' }, { id: 'mac|USB-C@2', type: 'usb-c', usb3: true, thunderbolt: true, n: 2, place: 'left-back', deviceId: 'TEL' },
+        { id: 'mac|MagSafe 3@1', type: 'magsafe', deviceId: 'POWER:AC' }, { id: 'mac|SD Card@1', type: 'sd' }],
+      devices: [{ id: 'TEL', category: 'phone', name: 'iPhone', connection: 'usb', portRef: 'mac|USB-C@2', portType: 'usb-c', tags: [], info: [] },
+        { id: 'POWER:AC', category: 'power', nameKey: 'charger', connection: 'ac', portRef: 'mac|MagSafe 3@1', portType: 'magsafe', watts: 15.3, tags: [], info: [] }], advice: [],
+    });
+    T.emit.snapshot2 = () => T.emit.snapshot({ snapshot: mac(state.snap), events: [] });
+    return load().then(T.emit.snapshot2);
+  });
+  assert.equal(await page.locator('.winctl').isVisible(), false, 'le Mac a les siens');
+  assert.ok(parseFloat(await page.locator('.bar-in').evaluate(el => getComputedStyle(el).paddingLeft)) >= 80, 'place laissée à ses boutons');
+  await page.evaluate(() => window.__test.emit.fullscreen(true));
+  assert.equal(await page.locator('.bar-in').evaluate(el => getComputedStyle(el).paddingLeft), '24px', 'plein écran : le Mac les masque');
+  assert.equal(await page.locator('[data-find-key]').innerText(), '⌘K');
+  assert.match(await page.locator('#toasts').innerText(), /Rangez RustPorts dans Applications/);
+  assert.match(await page.locator('#sockets').innerText(), /USB‑C à gauche, vers l’écran[^]*MagSafe\s+15,3 W vers la batterie/);
+  assert.equal(await page.locator('#portsSummary').innerText(), '1 prise USB utilisée sur 2', 'ni MagSafe, ni la carte SD');
+  assert.match(await page.locator('#power').innerText(), /^24\s*W[^]*Consommation\s+9,1 W\s+mesuré à l’instant par le Mac/);
+  await page.locator('[data-view="map"]').click();
+  assert.deepEqual(await page.locator('.side.left .pchip').evaluateAll(l => l.map(x => x.dataset.key)), ['mac|USB-C@2', 'mac|USB-C@1'], 'de l’écran vers l’utilisateur');
+  await page.keyboard.press('Meta+k');
+  assert.equal(await page.evaluate(() => document.activeElement.id), 'q');
+  await page.evaluate(() => window.__test.emit.settings());
+  const settings = await page.locator('#stylePanel').innerText();
+  assert.match(settings, /Lancer à l’ouverture de session/);
+  assert.match(settings, /⌥⌘P\s+⇧⌘P\s+⌥⇧P/);
+  assert.ok(!/Windows|\bPC\b/.test(settings), settings);
+  page.done();
+});
+
 // Réponses propres à Linux, données par le moteur au chargement de la page
 if (TAURI) test('Linux : textes, chargeur annoncé, prises sans forme connue, raccourci Wayland, Quitter', async t => {
   const page = await open(t);

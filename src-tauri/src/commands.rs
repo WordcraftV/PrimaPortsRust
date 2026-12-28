@@ -50,7 +50,16 @@ pub async fn get_state(app: AppHandle, s: State<'_, SharedState>) -> Res<Value> 
         "os": rustports_core::OS.to_lowercase(),
         // Bureau qui réserve les raccourcis à ses propres réglages (Wayland) : la commande à y associer
         "shortcutCommand": os::shortcut_command(),
+        // Mac : lancé sans avoir été rangé dans Applications
+        "misplaced": misplaced(),
     }))
+}
+
+fn misplaced() -> bool {
+    #[cfg(target_os = "macos")]
+    return os::misplaced();
+    #[cfg(not(target_os = "macos"))]
+    false
 }
 
 #[tauri::command]
@@ -133,6 +142,8 @@ pub fn set_lang(app: AppHandle, s: State<'_, SharedState>, pref: String) -> Res<
     s.engine.lock().unwrap().set_lang(&pref).map_err(err)?;
     s.apply_lang();
     tray::refresh_menu(&app);
+    #[cfg(target_os = "macos")]
+    crate::menu::refresh(&app);
     Ok(json!({ "pref": pref, "lang": s.lang().code() }))
 }
 
@@ -184,6 +195,11 @@ pub fn set_pref(app: AppHandle, s: State<'_, SharedState>, key: String, value: V
     }
     if key == "wifiDetails" {
         rustports_core::collect::system::allow_wifi_details(value == true);
+        #[cfg(target_os = "macos")]
+        if value == true {
+            let handle = app.clone();
+            let _ = app.run_on_main_thread(move || os::ask_wifi_name(&handle));
+        }
         s.worker.refresh();
     }
     Ok(prefs)

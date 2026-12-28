@@ -145,3 +145,21 @@ test('sous Linux : noms de volumes, prises et interfaces réseau ne trahissent r
   assert.equal(a.power.chargerPort, a.ports[0].id);
   assert.deepEqual([a.diagnostic.typec[0].name, a.diagnostic.outputs[0], a.diagnostic.jacks[0]], ['port0', 'card1-DP-1 connected', 'Headphone Jack on']);
 });
+
+test('sur Mac : prises, volumes et diagnostic ne trahissent rien, et le nécessaire reste', () => {
+  const a = anonymize({
+    computer: { name: 'MacBook Air de Jean', maker: 'Apple', model: 'MacBook Air (13-inch, M3, 2024)', os: 'macOS 26.1' },
+    ports: [{ id: 'mac|USB-C@2', type: 'usb-c', place: 'left-front', thunderbolt: true, deviceId: 'USB\\VID_0781&PID_558C\\32303437' }, { id: 'mac|MagSafe 3@1', type: 'magsafe', deviceId: 'POWER:AC' }],
+    devices: [
+      { id: 'USB\\VID_0781&PID_558C\\32303437', category: 'storage', name: 'SanDisk Extreme SSD', connection: 'usb', portRef: 'mac|USB-C@2', eject: 'disk4|4294', tags: [], info: [['serial', '32303437'], ['volume', { letter: 'Photos de Jean', label: null, fs: 'APFS', size: 1e12, free: 5e11 }]] },
+      { id: 'BTHENUM\\DEV_AABBCC001122', category: 'mouse', name: 'Souris de Jean', connection: 'bluetooth', tags: ['bluetooth'], info: [['btAddress', 'AA:BB:CC:00:11:22']] },
+      { id: 'JACK:out', category: 'audio', name: 'Écouteurs de Jean', nameKey: 'jackOut', connection: 'jack', tags: [], info: [] },
+    ],
+    power: { onAC: true, chargerPort: 'mac|MagSafe 3@1' }, advice: [],
+    diagnostic: { sockets: [{ name: 'USB-C@2', place: 'left-front' }], lanes: [], usb: [{ vid: '0781' }], displays: [], thunderbolt: [], sounds: ['bltn out'], powerOut: [], registry: [{ class: 'AppleHPMInterfaceType10' }], secret: 'Jean' },
+  });
+  const text = JSON.stringify(a);
+  for (const secret of ['32303437', 'Photos', 'AA:BB:CC', 'AABBCC', 'disk4', 'Souris']) assert.ok(!text.includes(secret), secret);
+  assert.ok(!/"name":"[^"]*Jean/.test(JSON.stringify(a.devices.filter(d => !d.nameKey))));
+  assert.deepEqual([a.ports[0].place, a.ports[0].thunderbolt, a.power.chargerPort, a.diagnostic.registry[0].class, a.diagnostic.secret], ['left-front', true, a.ports[1].id, 'AppleHPMInterfaceType10', undefined]);
+});

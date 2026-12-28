@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>CFBundleDevelopmentRegion</key>
+	<string>en</string>
+	<key>CFBundleLocalizations</key>
+	<array>
+		<string>en</string>
+		<string>fr</string>
+	</array>
+	<key>NSLocationUsageDescription</key>
+	<string>macOS only gives the name of your Wi-Fi network to apps allowed to use location. RustPorts reads that name, never your position.</string>
+	<key>NSLocationWhenInUseUsageDescription</key>
+	<string>macOS only gives the name of your Wi-Fi network to apps allowed to use location. RustPorts reads that name, never your position.</string>
+</dict>
+</plist>

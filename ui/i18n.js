@@ -16,7 +16,7 @@
       'bar.live': 'En direct', 'bar.liveTitle': 'Mise à jour en temps réel', 'bar.analyzing': 'Analyse du PC…',
       'bar.refresh': 'Réanalyser (F5)', 'bar.more': "Plus d'options", 'bar.themeLight': 'Thème clair', 'bar.themeDark': 'Thème sombre',
       'menu.export': 'Exporter', 'menu.csv': 'Tableur (.csv)', 'menu.json': 'Données (.json)', 'menu.txt': 'Rapport texte (.txt)',
-      'menu.copy': 'Copier le rapport', 'menu.login': 'Lancer au démarrage de {os}', 'menu.login@linux': 'Lancer au démarrage du PC',
+      'menu.copy': 'Copier le rapport', 'menu.login': 'Lancer au démarrage de {os}', 'menu.login@linux': 'Lancer au démarrage du PC', 'menu.login@macos': 'Lancer à l’ouverture de session',
       'menu.customize': 'Personnaliser l’apparence…', 'bar.customize': 'Personnaliser l’apparence',
       'style.title': 'Personnaliser', 'style.subtitle': 'Les changements s’appliquent tout de suite.', 'style.close': 'Fermer',
       'style.presets': 'Styles prêts à l’emploi', 'style.customized': 'Style personnalisé',
@@ -36,7 +36,7 @@
       'style.icons': 'Pack d’icônes', 'style.icons.outline': 'Contour', 'style.icons.outline.d': 'Traits fins, sobre',
       'style.icons.duo': 'Duo', 'style.icons.duo.d': 'Teinté de la couleur d’accent', 'style.icons.color': 'Couleurs',
       'style.icons.color.d': 'Une couleur par type d’appareil', 'style.icons.emoji': 'Emoji', 'style.icons.emoji.d': 'Ludique',
-      'style.logo': 'Pack de logo', 'style.logo.hint': 'Utilisé aussi pour l’icône près de l’horloge et dans la barre des tâches.',
+      'style.logo': 'Pack de logo', 'style.logo.hint': 'Utilisé aussi pour l’icône près de l’horloge et dans la barre des tâches.', 'style.logo.hint@macos': 'Utilisé aussi dans le Dock et la barre des menus.',
       'style.logo.classic': 'Classique', 'style.logo.badge': 'Pastille', 'style.logo.outline': 'Contour', 'style.logo.trident': 'Trident USB',
       'style.shape': 'Forme et texte', 'style.corners': 'Coins', 'style.corners.square': 'Carrés', 'style.corners.soft': 'Doux',
       'style.corners.round': 'Arrondis', 'style.corners.pill': 'Très ronds', 'style.density': 'Densité',
@@ -72,13 +72,13 @@
       'err.collector-tampered': 'Les fichiers de {product} ont été modifiés : analyse bloquée par sécurité. Réinstallez l’application.',
       'power.title': 'Alimentation', 'power.onAC': 'Sur secteur', 'power.charging': 'Sur secteur · en charge', 'power.onBattery': 'Sur batterie',
       'power.drawCap': 'consommés par le PC en ce moment (mesure réelle)', 'power.measuring': 'Mesure en cours…',
-      'power.estCap': 'tirés du chargeur en ce moment (estimation)', 'power.of': 'sur {w} W',
+      'power.estCap': 'tirés du chargeur en ce moment (estimation)', 'power.liveCap': 'tirés du chargeur en ce moment', 'power.of': 'sur {w} W',
       'power.chargeCap': 'entrent dans la batterie (recharge seule)', 'power.fullCap': 'Batterie pleine : la recharge est au repos.',
       'power.hint': "Pour connaître la consommation du PC, débranchez le chargeur une dizaine de secondes : {product} la mesure et s'en sert ensuite comme estimation sur secteur.",
       'power.noBattery': 'Ce PC n’a pas de batterie : {os} ne peut pas mesurer sa consommation.', 'power.ups': 'Ce PC fixe est sur onduleur : sa consommation ne se mesure que pendant une coupure de courant.', 'power.pc': 'PC ≈ {w} W', 'power.recharge': 'Recharge {w} W', 'power.margin': 'Marge {w} W',
       'power.charger': 'Chargeur', 'power.chargerMax': '{w} W max', 'power.announced': 'annoncés par le chargeur', 'power.edit': 'Modifier', 'power.set': 'Indiquer sa puissance',
       'power.unplugged': 'Débranché', 'power.rechargeRow': 'Recharge batterie', 'power.idle': 'Au repos',
-      'power.pcRow': 'PC (estimé)', 'power.measuredOn': 'mesuré sur batterie, {when}', 'power.notMeasured': 'Pas encore mesuré',
+      'power.pcRow': 'PC (estimé)', 'power.pcNow': 'Consommation', 'power.pcLive': 'PC {w} W', 'power.measuredOn': 'mesuré sur batterie, {when}', 'power.measuredNow': 'mesuré à l’instant par le Mac', 'power.notMeasured': 'Pas encore mesuré',
       'power.usbRow': 'Appareils USB (max déclaré)', 'power.battery': 'Batterie', 'power.energy': 'Énergie stockée',
       'power.health': 'Santé', 'power.health.good': 'bonne', 'power.health.fair': 'correcte', 'power.health.poor': 'fatiguée',
       'power.healthOf': 'de la capacité d’origine', 'power.cycles': 'Cycles de charge',
@@ -109,7 +109,7 @@
       'out.dock': 'La station d’accueil « {name} » ({port})', 'out.portDock': 'Directement sur la prise {port} : la « station » est le hub de l’écran',
       'out.absent': 'Une prise que {os} ne voit plus', 'out.dockGone': 'La station d’accueil de la prise {port} (débranchée)',
       'out.other': 'Une prise DisplayPort ou HDMI du PC',
-      'out.help@linux': 'Linux ne dit pas toujours par quelle prise passe l’image. Si celle affichée n’est pas la bonne, indiquez-la une fois : {product} la reconnaîtra ensuite pour tout écran branché au même endroit.',
+      'out.help@linux': 'Linux ne dit pas toujours par quelle prise passe l’image. Si celle affichée n’est pas la bonne, indiquez-la une fois : {product} la reconnaîtra ensuite pour tout écran branché au même endroit.', 'out.help@macos': '{os} ne dit pas toujours par quelle prise passe l’image. Si celle affichée n’est pas la bonne, indiquez-la une fois : {product} la reconnaîtra ensuite pour tout écran branché au même endroit.',
       'out.help': '{os} ne dit pas par quelle prise passe l’image : indiquez-la une fois, {product} la reconnaîtra ensuite pour tout écran branché au même endroit.',
       'act.measure': 'Mesurer sa consommation', 'act.remeasure': 'Mesurer à nouveau',
       'me.title': 'Consommation de {name}', 'me.intro': '{os} ne donne pas la puissance qu’un écran tire du PC. {product} la mesure sur batterie : consommation du PC avec l’écran, puis sans. Comptez une minute et demie.',
@@ -123,6 +123,15 @@
       'me.fail': '{os} ne donne pas la consommation de la batterie de ce PC : mesure impossible.', 'me.cancel': 'Annuler', 'me.close': 'Fermer',
       'dock.displays': '{n} écran', 'dock.displaysMany': '{n} écrans', 'dock.devices': '{n} appareil', 'dock.devicesMany': '{n} appareils',
       'dock.empty': 'Rien de branché dessus', 'dock.noPort': 'Prise Thunderbolt du PC',
+      'port.magsafe': 'MagSafe', 'port.sd': 'Carte SD', 'name.sdCard': 'Carte SD', 'name.disk': 'Disque externe',
+      'name.virtualDisplay': 'Écran sans fil (AirPlay, Sidecar)', 'port.place.left': 'à gauche', 'port.place.right': 'à droite', 'port.place.back': 'à l’arrière',
+      'port.place.front': 'à l’avant', 'port.place.left-back': 'à gauche, vers l’écran', 'port.place.left-front': 'à gauche, vers vous', 'port.place.right-back': 'à droite, vers l’écran',
+      'port.place.right-front': 'à droite, vers vous', 'mac.about': 'À propos de {product}', 'mac.settings': 'Réglages…', 'mac.hide': 'Masquer {product}',
+      'mac.hideOthers': 'Masquer les autres', 'mac.showAll': 'Tout afficher', 'mac.quit': 'Quitter {product}', 'mac.edit': 'Édition',
+      'mac.undo': 'Annuler', 'mac.redo': 'Rétablir', 'mac.cut': 'Couper', 'mac.copy': 'Copier',
+      'mac.paste': 'Coller', 'mac.selectAll': 'Tout sélectionner', 'mac.window': 'Fenêtre', 'mac.minimize': 'Placer dans le Dock',
+      'mac.zoom': 'Réduire/agrandir', 'mac.fullscreen': 'Plein écran', 'mac.close': 'Fermer', 'mac.misplaced': 'Rangez {product} dans Applications',
+      'mac.misplacedBody': 'Glissez {product} dans le dossier Applications, puis ouvrez‑le depuis ce dossier : il pourra se lancer à l’ouverture de session.',
       'port.n': ' n°{n}', 'port.power': "Prise d'alimentation", 'port.jack': 'Jack 3,5 mm', 'port.ethernet': 'Ethernet (RJ45)',
       'port.ethernet-usb': 'Ethernet (USB)', 'port.wifi': 'Wi‑Fi', 'port.cellular': 'Réseau mobile', 'port.usb-tether': 'Partage de connexion (USB)',
       'port.bluetooth-pan': 'Partage de connexion (Bluetooth)', 'port.wireless-display': 'Écran sans fil', 'port.video': 'Vidéo', 'port.ac': 'Secteur',
@@ -137,28 +146,28 @@
       'info.note': 'Remarque', 'info.note.usbc-dp': 'Via la prise USB‑C (DisplayPort alternatif) ou un port DisplayPort',
       'info.btAddress': 'Adresse', 'info.audio': 'Audio', 'info.role': 'Rôle', 'info.role.in': 'Entrée (micro)', 'info.role.out': 'Sortie',
       'info.iface': 'Interface', 'info.mac': 'Adresse MAC', 'info.rate': 'Vitesse de la liaison',
-      'info.wifi.ask': 'Nom et signal masqués : {os} les réserve aux applications autorisées à utiliser la localisation',
-      'info.wifi.denied': 'Nom et signal refusés par {os}. Pour les afficher : Paramètres → Confidentialité et sécurité → Localisation, puis autorisez les applications de bureau',
-      'act.wifi': 'Afficher le nom et le signal', 'act.wifi.hint': '{os} peut vous demander d’autoriser la localisation. {product} ne lit que le réseau Wi‑Fi en cours, jamais votre position.',
+      'info.wifi.ask': 'Nom et signal masqués : {os} les réserve aux applications autorisées à utiliser la localisation', 'info.wifi.ask@macos': 'Nom masqué : {os} le réserve aux applications autorisées à utiliser la localisation',
+      'info.wifi.denied': 'Nom et signal refusés par {os}. Pour les afficher : Paramètres → Confidentialité et sécurité → Localisation, puis autorisez les applications de bureau', 'info.wifi.denied@macos': 'Nom refusé par {os}. Pour l’afficher : Réglages Système → Confidentialité et sécurité → Service de localisation, puis activez {product}',
+      'act.wifi': 'Afficher le nom et le signal', 'act.wifi@macos': 'Afficher le nom', 'act.wifi.hint': '{os} peut vous demander d’autoriser la localisation. {product} ne lit que le réseau Wi‑Fi en cours, jamais votre position.',
       'info.ssid': 'Réseau Wi‑Fi', 'info.signal': 'Signal', 'info.signal.4': 'excellent', 'info.signal.3': 'bon', 'info.signal.2': 'moyen', 'info.signal.1': 'faible',
       'info.wifiGen': 'Norme', 'info.band': 'Bande', 'info.channel': 'Canal', 'info.txRate': 'Vitesse de la liaison (envoi)',
       'net.live': 'Débit en direct', 'net.down': 'Reçu', 'net.up': 'Envoyé', 'net.peak': 'Pointe sur une minute', 'net.wait': 'Mesure du débit…',
       'net.graph': 'Débit reçu et envoyé sur la dernière minute', 'info.charge': 'Recharge de la batterie',
-      'info.charge.full': 'Batterie pleine, maintien', 'info.windowsId': 'Identifiant {os}', 'info.windowsId@linux': 'Identifiant interne',
+      'info.charge.full': 'Batterie pleine, maintien', 'info.windowsId': 'Identifiant {os}', 'info.windowsId@linux': 'Identifiant interne', 'info.windowsId@macos': 'Identifiant interne',
       'size.units': ['o', 'Ko', 'Mo', 'Go', 'To'],
       'start.former': 'PrimaPorts est encore ouvert. Quittez‑le : clic droit sur son icône près de l’horloge, puis « Quitter ». Cliquez ensuite sur OK : {product} reprendra vos réglages, votre activité et votre schéma du PC.',
-      'tray.open': 'Ouvrir {product}', 'tray.refresh': 'Réanalyser', 'tray.eject': 'Éjecter {name}', 'tray.login': 'Lancer au démarrage de {os}', 'tray.login@linux': 'Lancer au démarrage du PC', 'tray.quit': 'Quitter',
+      'tray.open': 'Ouvrir {product}', 'tray.refresh': 'Réanalyser', 'tray.eject': 'Éjecter {name}', 'tray.login': 'Lancer au démarrage de {os}', 'tray.login@linux': 'Lancer au démarrage du PC', 'tray.login@macos': 'Lancer à l’ouverture de session', 'tray.quit': 'Quitter',
       'tray.tooltip': '{product} — {n} port actif', 'tray.tooltipMany': '{product} — {n} ports actifs',
-      'notif.stillRunning': '{product} reste actif', 'notif.stillRunningBody': 'Il continue de surveiller vos ports depuis la zone de notification.',
+      'notif.stillRunning': '{product} reste actif', 'notif.stillRunningBody': 'Il continue de surveiller vos ports depuis la zone de notification.', 'notif.stillRunningBody@macos': 'Il continue de surveiller vos ports depuis la barre des menus, en haut de l’écran.',
       'notif.stillRunningNoTray': 'Il continue de surveiller vos ports. Pour rouvrir sa fenêtre, relancez {product} depuis le menu des applications.',
       'export.report': '{product} — {name}', 'export.generated': 'Généré le {date}', 'export.ports': 'PRISES', 'export.free': 'libre',
       'export.devices': 'APPAREILS CONNECTÉS', 'export.power': 'ALIMENTATION', 'export.batteryAt': 'batterie {p} %',
       'export.recharge': 'Recharge : {w} W', 'export.draw': 'Consommation : {w} W', 'export.health': 'Santé de la batterie : {p} % de la capacité d’origine', 'export.cycles': 'Cycles de charge : {n}', 'export.usb': 'Appareils USB (max déclaré) : {w} W',
       'export.cols': ['Appareil', 'Type', 'Marque', 'Prise', 'Vitesse', 'Puissance (W)', 'Batterie (%)', 'Identifiant'],
       'export.filter.csv': 'Tableur CSV', 'export.filter.json': 'Données JSON', 'export.filter.txt': 'Texte',
-      'menu.settings': 'Paramètres…', 'menu.quit': 'Quitter {product}', 'bar.settings': 'Paramètres',
+      'menu.settings': 'Paramètres…', 'menu.settings@macos': 'Réglages…', 'menu.quit': 'Quitter {product}', 'bar.settings': 'Paramètres', 'bar.settings@macos': 'Réglages',
       'win.minimize': 'Réduire', 'win.maximize': 'Agrandir', 'win.close': 'Fermer ({product} reste près de l’horloge)',
-      'tab.appearance': 'Apparence', 'tab.general': 'Paramètres',
+      'tab.appearance': 'Apparence', 'tab.general': 'Paramètres', 'tab.general@macos': 'Réglages',
       'set.notif': 'Notifications', 'set.notify': 'Notifications {os}', 'set.notify@linux': 'Notifications du bureau', 'set.notify.d': 'Quand la fenêtre est cachée ou en arrière-plan.',
       'set.notifyPlug': 'Branchements et débranchements', 'set.notifyAdvice': 'Conseils (appareil ralenti, chargeur trop faible…)',
       'set.muted': 'Appareils silencieux', 'set.muted.none': 'Aucun. Coupez les notifications d’un appareil depuis sa fiche.', 'set.unmute': 'Réactiver',
@@ -168,7 +177,7 @@
       'set.security': 'Sécurité', 'set.keyboard': 'Prévenir quand un nouveau clavier est branché',
       'set.keyboard.d': 'Une clé USB piégée peut se faire passer pour un clavier et taper à votre place. {product} vous prévient, sans rien bloquer.',
       'set.shortcut': 'Raccourci clavier', 'set.shortcut.on': 'Ouvrir {product} depuis n’importe où',
-      'set.shortcut.d': 'Le raccourci affiche ou cache la fenêtre, même quand {product} est dans la zone de notification.',
+      'set.shortcut.d': 'Le raccourci affiche ou cache la fenêtre, même quand {product} est dans la zone de notification.', 'set.shortcut.d@macos': 'Le raccourci affiche ou cache la fenêtre, même quand {product} est dans la barre des menus.',
       'set.shortcut.none': 'Ce bureau (Wayland) ne laisse pas une application réserver un raccourci. Créez-le dans ses réglages, avec cette commande : {cmd}',
       'set.startup': 'Démarrage',
       'err.shortcut-taken': 'Ce raccourci est déjà utilisé par un autre programme : choisissez-en un autre.',
@@ -184,8 +193,8 @@
       'adv.speed.better': 'À brancher plutôt sur la prise {port}.',
       'adv.screen': 'Écran sous-employé',
       'adv.screen.size': '{name} affiche {now} alors que sa définition d’origine est {best} : l’image est moins nette. À régler dans Paramètres → Système → Affichage.',
-      'adv.screen.size@linux': '{name} affiche {now} alors que sa définition d’origine est {best} : l’image est moins nette. À changer dans les réglages d’affichage du bureau.',
-      'adv.screen.hz@linux': '{name} tourne à {now} alors qu’il peut monter à {best} à cette définition. À changer dans les réglages d’affichage du bureau.',
+      'adv.screen.size@linux': '{name} affiche {now} alors que sa définition d’origine est {best} : l’image est moins nette. À changer dans les réglages d’affichage du bureau.', 'adv.screen.size@macos': '{name} affiche {now} alors que sa définition d’origine est {best} : l’image est moins nette. À changer dans Réglages Système → Moniteurs.',
+      'adv.screen.hz@linux': '{name} tourne à {now} alors qu’il peut monter à {best} à cette définition. À changer dans les réglages d’affichage du bureau.', 'adv.screen.hz@macos': '{name} tourne à {now} alors qu’il peut monter à {best} à cette définition. À changer dans Réglages Système → Moniteurs.',
       'adv.screen.hz': '{name} tourne à {now} alors qu’il peut monter à {best} à cette définition. À régler dans Paramètres → Système → Affichage → Affichage avancé.',
       'adv.charger': 'Chargeur trop faible',
       'adv.charger.text': 'La batterie se vide d’environ {w} W alors que le PC est branché. Essayez le chargeur d’origine ou un plus puissant, un autre câble ou une autre prise. C’est normal si vous avez limité la charge de la batterie.',
@@ -219,7 +228,7 @@
       'bar.live': 'Live', 'bar.liveTitle': 'Real-time updates', 'bar.analyzing': 'Scanning your PC…',
       'bar.refresh': 'Rescan (F5)', 'bar.more': 'More options', 'bar.themeLight': 'Light theme', 'bar.themeDark': 'Dark theme',
       'menu.export': 'Export', 'menu.csv': 'Spreadsheet (.csv)', 'menu.json': 'Data (.json)', 'menu.txt': 'Text report (.txt)',
-      'menu.copy': 'Copy report', 'menu.login': 'Start with {os}', 'menu.login@linux': 'Start when I log in',
+      'menu.copy': 'Copy report', 'menu.login': 'Start with {os}', 'menu.login@linux': 'Start when I log in', 'menu.login@macos': 'Open at login',
       'menu.customize': 'Customize appearance…', 'bar.customize': 'Customize appearance',
       'style.title': 'Customize', 'style.subtitle': 'Changes apply right away.', 'style.close': 'Close',
       'style.presets': 'Ready-made styles', 'style.customized': 'Custom style',
@@ -239,7 +248,7 @@
       'style.icons': 'Icon pack', 'style.icons.outline': 'Outline', 'style.icons.outline.d': 'Thin lines, understated',
       'style.icons.duo': 'Duo', 'style.icons.duo.d': 'Tinted with the accent color', 'style.icons.color': 'Colors',
       'style.icons.color.d': 'One color per device type', 'style.icons.emoji': 'Emoji', 'style.icons.emoji.d': 'Playful',
-      'style.logo': 'Logo pack', 'style.logo.hint': 'Also used for the tray icon and the taskbar.',
+      'style.logo': 'Logo pack', 'style.logo.hint': 'Also used for the tray icon and the taskbar.', 'style.logo.hint@macos': 'Also used in the Dock and the menu bar.',
       'style.logo.classic': 'Classic', 'style.logo.badge': 'Badge', 'style.logo.outline': 'Outline', 'style.logo.trident': 'USB trident',
       'style.shape': 'Shape and text', 'style.corners': 'Corners', 'style.corners.square': 'Square', 'style.corners.soft': 'Soft',
       'style.corners.round': 'Rounded', 'style.corners.pill': 'Extra round', 'style.density': 'Density',
@@ -275,13 +284,13 @@
       'err.collector-tampered': '{product} files have been modified: scanning is blocked for safety. Please reinstall the app.',
       'power.title': 'Power', 'power.onAC': 'On AC power', 'power.charging': 'On AC power · charging', 'power.onBattery': 'On battery',
       'power.drawCap': 'used by the PC right now (measured)', 'power.measuring': 'Measuring…',
-      'power.estCap': 'drawn from the charger right now (estimate)', 'power.of': 'of {w} W',
+      'power.estCap': 'drawn from the charger right now (estimate)', 'power.liveCap': 'drawn from the charger right now', 'power.of': 'of {w} W',
       'power.chargeCap': 'going into the battery (charging only)', 'power.fullCap': 'Battery full: charging is idle.',
       'power.hint': "To find out how much power your PC uses, unplug the charger for about ten seconds: {product} measures it and then uses it as an estimate on AC power.",
       'power.noBattery': 'This PC has no battery: {os} cannot measure its consumption.', 'power.ups': 'This desktop PC is on a UPS: its consumption can only be measured during a power cut.', 'power.pc': 'PC ≈ {w} W', 'power.recharge': 'Charging {w} W', 'power.margin': 'Headroom {w} W',
       'power.charger': 'Charger', 'power.chargerMax': '{w} W max', 'power.announced': 'announced by the charger', 'power.edit': 'Edit', 'power.set': 'Set its wattage',
       'power.unplugged': 'Unplugged', 'power.rechargeRow': 'Battery charging', 'power.idle': 'Idle',
-      'power.pcRow': 'PC (estimated)', 'power.measuredOn': 'measured on battery, {when}', 'power.notMeasured': 'Not measured yet',
+      'power.pcRow': 'PC (estimated)', 'power.pcNow': 'Consumption', 'power.pcLive': 'PC {w} W', 'power.measuredOn': 'measured on battery, {when}', 'power.measuredNow': 'measured right now by the Mac', 'power.notMeasured': 'Not measured yet',
       'power.usbRow': 'USB devices (declared max)', 'power.battery': 'Battery', 'power.energy': 'Stored energy',
       'power.health': 'Health', 'power.health.good': 'good', 'power.health.fair': 'fair', 'power.health.poor': 'worn',
       'power.healthOf': 'of the original capacity', 'power.cycles': 'Charge cycles',
@@ -312,7 +321,7 @@
       'out.dock': 'The “{name}” dock ({port})', 'out.portDock': 'Straight into the {port} port: the “dock” is the display’s hub',
       'out.absent': 'A port {os} no longer sees', 'out.dockGone': 'The dock on the {port} port (unplugged)',
       'out.other': 'A DisplayPort or HDMI port of the PC',
-      'out.help@linux': 'Linux does not always say which port carries the picture. If the one shown is wrong, set it once and {product} will recognize it for any display plugged into the same place.',
+      'out.help@linux': 'Linux does not always say which port carries the picture. If the one shown is wrong, set it once and {product} will recognize it for any display plugged into the same place.', 'out.help@macos': '{os} does not always say which port carries the picture. If the one shown is wrong, set it once and {product} will recognize it for any display plugged into the same place.',
       'out.help': '{os} does not say which port carries the picture: set it once and {product} will recognize it for any display plugged into the same place.',
       'act.measure': 'Measure its consumption', 'act.remeasure': 'Measure again',
       'me.title': '{name}: consumption', 'me.intro': '{os} does not report the power a display draws from the PC. {product} measures it on battery: the PC’s consumption with the display, then without. It takes about a minute and a half.',
@@ -326,6 +335,15 @@
       'me.fail': '{os} does not report this PC’s battery consumption: no measurement possible.', 'me.cancel': 'Cancel', 'me.close': 'Close',
       'dock.displays': '{n} display', 'dock.displaysMany': '{n} displays', 'dock.devices': '{n} device', 'dock.devicesMany': '{n} devices',
       'dock.empty': 'Nothing plugged in', 'dock.noPort': 'PC Thunderbolt port',
+      'port.magsafe': 'MagSafe', 'port.sd': 'SD card', 'name.sdCard': 'SD card', 'name.disk': 'External drive',
+      'name.virtualDisplay': 'Wireless display (AirPlay, Sidecar)', 'port.place.left': 'left', 'port.place.right': 'right', 'port.place.back': 'back',
+      'port.place.front': 'front', 'port.place.left-back': 'left, near the screen', 'port.place.left-front': 'left, near you', 'port.place.right-back': 'right, near the screen',
+      'port.place.right-front': 'right, near you', 'mac.about': 'About {product}', 'mac.settings': 'Settings…', 'mac.hide': 'Hide {product}',
+      'mac.hideOthers': 'Hide Others', 'mac.showAll': 'Show All', 'mac.quit': 'Quit {product}', 'mac.edit': 'Edit',
+      'mac.undo': 'Undo', 'mac.redo': 'Redo', 'mac.cut': 'Cut', 'mac.copy': 'Copy',
+      'mac.paste': 'Paste', 'mac.selectAll': 'Select All', 'mac.window': 'Window', 'mac.minimize': 'Minimize',
+      'mac.zoom': 'Zoom', 'mac.fullscreen': 'Full Screen', 'mac.close': 'Close', 'mac.misplaced': 'Move {product} to Applications',
+      'mac.misplacedBody': 'Drag {product} to the Applications folder, then open it from there: it will be able to open at login.',
       'port.n': ' #{n}', 'port.power': 'Power input', 'port.jack': '3.5 mm jack', 'port.ethernet': 'Ethernet (RJ45)',
       'port.ethernet-usb': 'Ethernet (USB)', 'port.wifi': 'Wi‑Fi', 'port.cellular': 'Mobile network', 'port.usb-tether': 'Tethering (USB)',
       'port.bluetooth-pan': 'Tethering (Bluetooth)', 'port.wireless-display': 'Wireless display', 'port.video': 'Video', 'port.ac': 'Mains power',
@@ -340,28 +358,28 @@
       'info.note': 'Note', 'info.note.usbc-dp': 'Through the USB‑C port (DisplayPort Alt Mode) or a DisplayPort port',
       'info.btAddress': 'Address', 'info.audio': 'Audio', 'info.role': 'Role', 'info.role.in': 'Input (microphone)', 'info.role.out': 'Output',
       'info.iface': 'Interface', 'info.mac': 'MAC address', 'info.rate': 'Link speed',
-      'info.wifi.ask': 'Name and signal hidden: {os} only shares them with apps allowed to use location',
-      'info.wifi.denied': 'Name and signal refused by {os}. To show them: Settings → Privacy & security → Location, then let desktop apps access it',
-      'act.wifi': 'Show name and signal', 'act.wifi.hint': '{os} may ask you to allow location. {product} only reads the current Wi‑Fi network, never your position.',
+      'info.wifi.ask': 'Name and signal hidden: {os} only shares them with apps allowed to use location', 'info.wifi.ask@macos': 'Name hidden: {os} only shares it with apps allowed to use location',
+      'info.wifi.denied': 'Name and signal refused by {os}. To show them: Settings → Privacy & security → Location, then let desktop apps access it', 'info.wifi.denied@macos': 'Name refused by {os}. To show it: System Settings → Privacy & Security → Location Services, then turn on {product}',
+      'act.wifi': 'Show name and signal', 'act.wifi@macos': 'Show name', 'act.wifi.hint': '{os} may ask you to allow location. {product} only reads the current Wi‑Fi network, never your position.',
       'info.ssid': 'Wi‑Fi network', 'info.signal': 'Signal', 'info.signal.4': 'excellent', 'info.signal.3': 'good', 'info.signal.2': 'fair', 'info.signal.1': 'weak',
       'info.wifiGen': 'Standard', 'info.band': 'Band', 'info.channel': 'Channel', 'info.txRate': 'Link speed (upload)',
       'net.live': 'Live throughput', 'net.down': 'Received', 'net.up': 'Sent', 'net.peak': 'Peak over one minute', 'net.wait': 'Measuring throughput…',
       'net.graph': 'Received and sent throughput over the last minute', 'info.charge': 'Battery charging',
-      'info.charge.full': 'Battery full, maintaining', 'info.windowsId': '{os} identifier', 'info.windowsId@linux': 'Internal identifier',
+      'info.charge.full': 'Battery full, maintaining', 'info.windowsId': '{os} identifier', 'info.windowsId@linux': 'Internal identifier', 'info.windowsId@macos': 'Internal identifier',
       'size.units': ['B', 'KB', 'MB', 'GB', 'TB'],
       'start.former': 'PrimaPorts is still open. Quit it: right-click its icon next to the clock, then “Quit”. Then click OK: {product} will take over your settings, your activity and your PC map.',
-      'tray.open': 'Open {product}', 'tray.refresh': 'Rescan', 'tray.eject': 'Eject {name}', 'tray.login': 'Start with {os}', 'tray.login@linux': 'Start when I log in', 'tray.quit': 'Quit',
+      'tray.open': 'Open {product}', 'tray.refresh': 'Rescan', 'tray.eject': 'Eject {name}', 'tray.login': 'Start with {os}', 'tray.login@linux': 'Start when I log in', 'tray.login@macos': 'Open at login', 'tray.quit': 'Quit',
       'tray.tooltip': '{product} — {n} active port', 'tray.tooltipMany': '{product} — {n} active ports',
-      'notif.stillRunning': '{product} is still running', 'notif.stillRunningBody': 'It keeps watching your ports from the notification area.',
+      'notif.stillRunning': '{product} is still running', 'notif.stillRunningBody': 'It keeps watching your ports from the notification area.', 'notif.stillRunningBody@macos': 'It keeps watching your ports from the menu bar, at the top of the screen.',
       'notif.stillRunningNoTray': 'It keeps watching your ports. To open its window again, start {product} from the applications menu.',
       'export.report': '{product} — {name}', 'export.generated': 'Generated on {date}', 'export.ports': 'PORTS', 'export.free': 'free',
       'export.devices': 'CONNECTED DEVICES', 'export.power': 'POWER', 'export.batteryAt': 'battery {p}%',
       'export.recharge': 'Charging: {w} W', 'export.draw': 'Consumption: {w} W', 'export.health': 'Battery health: {p}% of the original capacity', 'export.cycles': 'Charge cycles: {n}', 'export.usb': 'USB devices (declared max): {w} W',
       'export.cols': ['Device', 'Type', 'Brand', 'Port', 'Speed', 'Power (W)', 'Battery (%)', 'Identifier'],
       'export.filter.csv': 'CSV spreadsheet', 'export.filter.json': 'JSON data', 'export.filter.txt': 'Text',
-      'menu.settings': 'Settings…', 'menu.quit': 'Quit {product}', 'bar.settings': 'Settings',
+      'menu.settings': 'Settings…', 'menu.settings@macos': 'Settings…', 'menu.quit': 'Quit {product}', 'bar.settings': 'Settings', 'bar.settings@macos': 'Settings',
       'win.minimize': 'Minimize', 'win.maximize': 'Maximize', 'win.close': 'Close ({product} stays in the notification area)',
-      'tab.appearance': 'Appearance', 'tab.general': 'Settings',
+      'tab.appearance': 'Appearance', 'tab.general': 'Settings', 'tab.general@macos': 'Settings',
       'set.notif': 'Notifications', 'set.notify': '{os} notifications', 'set.notify@linux': 'Desktop notifications', 'set.notify.d': 'When the window is hidden or in the background.',
       'set.notifyPlug': 'Plugging and unplugging', 'set.notifyAdvice': 'Tips (slowed-down device, weak charger…)',
       'set.muted': 'Silenced devices', 'set.muted.none': 'None. Silence a device from its details.', 'set.unmute': 'Unsilence',
@@ -371,7 +389,7 @@
       'set.security': 'Security', 'set.keyboard': 'Warn me when a new keyboard is plugged in',
       'set.keyboard.d': 'A rigged USB stick can pass itself off as a keyboard and type on your behalf. {product} warns you, without blocking anything.',
       'set.shortcut': 'Keyboard shortcut', 'set.shortcut.on': 'Open {product} from anywhere',
-      'set.shortcut.d': 'The shortcut shows or hides the window, even when {product} sits in the notification area.',
+      'set.shortcut.d': 'The shortcut shows or hides the window, even when {product} sits in the notification area.', 'set.shortcut.d@macos': 'The shortcut shows or hides the window, even when {product} is in the menu bar.',
       'set.shortcut.none': 'This desktop (Wayland) does not let an application reserve a shortcut. Create one in its settings, with this command: {cmd}',
       'set.startup': 'Startup',
       'err.shortcut-taken': 'This shortcut is already used by another program: pick another one.',
@@ -387,8 +405,8 @@
       'adv.speed.better': 'Better plug it into port {port}.',
       'adv.screen': 'Display below its best',
       'adv.screen.size': '{name} shows {now} although its native resolution is {best}: the picture is less sharp. Change it in Settings → System → Display.',
-      'adv.screen.size@linux': '{name} shows {now} although its native resolution is {best}: the picture is less sharp. Change it in the display settings of your desktop.',
-      'adv.screen.hz@linux': '{name} runs at {now} although it can reach {best} at this resolution. Change it in the display settings of your desktop.',
+      'adv.screen.size@linux': '{name} shows {now} although its native resolution is {best}: the picture is less sharp. Change it in the display settings of your desktop.', 'adv.screen.size@macos': '{name} shows {now} although its native resolution is {best}: the picture is less sharp. Change it in System Settings → Displays.',
+      'adv.screen.hz@linux': '{name} runs at {now} although it can reach {best} at this resolution. Change it in the display settings of your desktop.', 'adv.screen.hz@macos': '{name} runs at {now} although it can reach {best} at this resolution. Change it in System Settings → Displays.',
       'adv.screen.hz': '{name} runs at {now} although it can reach {best} at this resolution. Change it in Settings → System → Display → Advanced display.',
       'adv.charger': 'Charger too weak',
       'adv.charger.text': 'The battery is losing about {w} W although the PC is plugged in. Try the original charger or a more powerful one, another cable or another port. This is normal if you have limited the battery charge.',
@@ -421,11 +439,12 @@
   // Langue effective : réglage explicite, sinon langue du système (français si elle commence par « fr », anglais sinon)
   const resolve = (pref, systemLocale) => (pref === 'fr' || pref === 'en') ? pref : (/^fr/i.test(systemLocale || '') ? 'fr' : 'en');
 
-  /** Textes d'une langue ; `os` : « windows » ou « linux », dont certains textes dépendent (clés « …@linux ») */
+  /** Textes d'une langue ; `os` : « windows », « linux » ou « macos », dont certains textes dépendent (clés « …@linux ») */
   function create(lang, os = 'windows') {
-    const S = STRINGS[lang] || STRINGS.en, fixed = { product: PRODUCT, os: os === 'linux' ? 'Linux' : 'Windows' };
+    const S = STRINGS[lang] || STRINGS.en, fixed = { product: PRODUCT, os: { linux: 'Linux', macos: 'macOS' }[os] || 'Windows' };
     const t = (key, params) => {
-      const s = S[`${key}@${os}`] ?? S[key] ?? STRINGS.fr[key] ?? key;
+      let s = S[`${key}@${os}`] ?? S[key] ?? STRINGS.fr[key] ?? key;
+      if (typeof s === 'string' && os === 'macos') s = s.replace(/\bPC\b/g, 'Mac');   // « le PC », « the PC » : la phrase reste juste
       return typeof s === 'string' ? s.replace(/\{(\w+)\}/g, (m, k) => fixed[k] ?? (params ? params[k] ?? '' : m)) : s;
     };
     const num = (n, d = 1) => Number(n).toLocaleString(S.locale, { maximumFractionDigits: d });
@@ -450,12 +469,18 @@
     const usbGen = mbps => mbps >= 5000 ? 'USB 3' : mbps >= 480 ? 'USB 2.0' : 'USB 1.1';
     const speed = mbps => `${usbGen(mbps)} · ${rate(mbps)}`;
 
+    // Où se trouve une prise, quand le système le dit (Mac) : « à gauche, vers l’écran »
+    const place = p => {
+      if (!p.place) return '';
+      const key = 'port.place.' + p.place, text = t(key);
+      return text !== key ? text : '';
+    };
     // Nom d'une prise : « USB‑A 2.0 n°1 », « USB‑C », « HDMI », « Jack 3,5 mm »…
     function portLabel(p) {
       if (!p || !p.type) return '';
       const n = p.n ? t('port.n', { n: p.n }) : '';
       switch (p.type) {
-        case 'usb-c': return 'USB‑C' + n;
+        case 'usb-c': return 'USB‑C' + (place(p) ? ' ' + place(p) : n);
         case 'usb-a': return (p.usb3 ? 'USB‑A 3' : 'USB‑A 2.0') + n;
         case 'usb': return (p.usb3 ? 'USB 3' : 'USB 2.0') + n;   // Linux ne dit pas toujours si c'est une USB‑A ou une USB‑C
         case 'hdmi': return 'HDMI';
@@ -468,8 +493,8 @@
     }
     // Le système ne dit pas si une prise USB 3 va jusqu'à 10 ou 20 Gbit/s : seul un appareil qui y tourne en
     // SuperSpeedPlus le révèle. On annonce donc un minimum plutôt qu'un maximum qui pourrait être faux.
-    const portStandard = p => p.usb3
-      ? `USB 3 · ${t('port.atLeast', { v: p.seenMbps ? rate(p.seenMbps) : p.ssPlus ? '10 Gbit/s' : '5 Gbit/s' })}`
+    const portStandard = p => ['magsafe', 'hdmi', 'sd'].includes(p.type) ? portLabel(p) : p.thunderbolt ? 'Thunderbolt / USB4'
+      : p.usb3 ? `USB 3 · ${t('port.atLeast', { v: p.seenMbps ? rate(p.seenMbps) : p.ssPlus ? '10 Gbit/s' : '5 Gbit/s' })}`
       : `USB 2.0 · ${t('port.upTo', { v: '480 Mbit/s' })}`;
     // Message lisible pour une erreur du moteur (codes « collector-… »), sinon le message brut
     const error = e => {

@@ -36,6 +36,8 @@ const GLYPHS = {
   dvi: '<path d="M4 6h26l-3 10H7z"/><path d="M11 10h.01M15 10h.01M19 10h.01M23 10h.01"/>',
   video: '<rect x="5" y="4" width="24" height="14" rx="2"/>',
   wireless: '<path d="M9 9a12 12 0 0 1 16 0M12 12.5a7 7 0 0 1 10 0"/><circle cx="17" cy="16" r=".8"/>',
+  magsafe: '<rect x="4" y="6" width="26" height="10" rx="4"/><path d="M10 11h.01M13.5 11h.01M17 11h.01M20.5 11h.01M24 11h.01"/>',
+  sd: '<path d="M11 3h9l5 4.5V19H11z"/><path d="M14.5 6v3M17.5 6v3M20.5 7.5V10"/>',
   jack: '<circle cx="17" cy="11" r="6.5"/><circle cx="17" cy="11" r="2.2"/>',
   ethernet: '<rect x="8" y="3" width="18" height="15" rx="2"/><path d="M13 18v2h8v-2M12.5 7v3M15.5 7v3M18.5 7v3M21.5 7v3"/>',
   power: '<path d="M14 2v5M20 2v5M10.5 7h13v4a6.5 6.5 0 0 1-13 0z"/><path d="M17 17.5V21"/>',
@@ -74,6 +76,7 @@ const state = {
 const boot = window.rustportsBoot || {};   // langue et système, donnés par le programme avant même les données
 let os = boot.os || 'windows';   // certains textes en dépendent
 let L = I18N.create(boot.lang || I18N.resolve('auto', navigator.language), os);   // textes de la langue courante
+document.documentElement.dataset.os = os;
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 // Heure d'un événement du journal ; la date s'ajoute dès qu'il n'est plus d'aujourd'hui
 function when(iso) {
@@ -102,7 +105,7 @@ function adviceForDevice(id, s = state.snap) {
   return d ? activeAdvice(s).find(a => a.deviceId === id || (a.kind === 'power' && d.portRef && a.portRef === d.portRef)) : null;
 }
 const portWarns = (id, s = state.snap) => activeAdvice(s).some(a => a.portRef === id);
-const adviceText = (a, s = state.snap) => L.advice(a, s, id => { const side = sideOf(id); return side ? L.t('map.where.' + side) : ''; });
+const adviceText = (a, s = state.snap) => L.advice(a, s, id => { const side = sideOf(id); return side && !s.ports.find(p => p.id === id)?.place ? L.t('map.where.' + side) : ''; });
 
 function matches(d) {
   if (!state.q) return true;
@@ -118,6 +121,7 @@ function applyLang() {
   for (const el of document.querySelectorAll('[data-i18n-aria]')) el.setAttribute('aria-label', L.t(el.dataset.i18nAria));
   for (const el of document.querySelectorAll('[data-i18n-placeholder]')) el.placeholder = L.t(el.dataset.i18nPlaceholder);
   $('#langBtn').textContent = L.lang.toUpperCase();
+  $('[data-find-key]').textContent = os === 'macos' ? '⌘K' : 'Ctrl K';
   applyTheme();
   render(); renderHistory();
   if (panel.open) renderPanel();
@@ -190,7 +194,9 @@ function renderSockets(s) {
   const usedPort = p => (p.deviceId && byId.has(p.deviceId)) || p.link;
   const tiles = s.ports.filter(usedPort).map(p => {
     const device = byId.get(p.deviceId) || null;
-    const sub = [p.display ? L.t('ports.dpAlt') : L.portStandard(p), p.watts ? `${L.num(p.watts)} W` : ''].filter(Boolean).join(' · ');
+    const standard = p.type === 'hdmi' ? L.t('ports.videoOut') : p.type === 'sd' ? '' : p.display ? L.t('ports.dpAlt') : L.portStandard(p);
+    const sub = device?.category === 'power' ? (device.watts ? L.t('ports.toBattery', { w: L.num(device.watts) }) : L.t('ports.ac'))
+      : [standard, p.watts ? `${L.num(p.watts)} W` : ''].filter(Boolean).join(' · ');
     const who = device ? null : p.link.name || L.t(p.link.hub ? 'ports.hub' : 'ports.unknown');
     return { type: p.type, label: L.portLabel(p), sub, device, who, warn: portWarns(p.id, s) };
   });
@@ -209,8 +215,8 @@ function renderSockets(s) {
   const bt = s.devices.filter(d => d.portType === 'bluetooth');
   if (bt.length) tiles.push({ type: 'bluetooth', label: 'Bluetooth', sub: L.t('ports.wireless'), device: bt.length === 1 ? bt[0] : null, many: bt.length });
 
-  const used = s.ports.filter(usedPort).length;
-  $('#portsSummary').textContent = s.ports.length ? L.t(used > 1 ? 'ports.usedMany' : 'ports.used', { n: used, total: s.ports.length }) : '';
+  const usbPorts = s.ports.filter(p => p.type.startsWith('usb')), used = usbPorts.filter(usedPort).length;   // sans MagSafe, HDMI ni carte SD (Mac)
+  $('#portsSummary').textContent = usbPorts.length ? L.t(used > 1 ? 'ports.usedMany' : 'ports.used', { n: used, total: usbPorts.length }) : '';
 
   if (!tiles.length) {
     setHtml($('#sockets'), `<div class="empty"><b>${L.t('ports.none')}</b>${L.t('ports.noneHint')}</div>`);
@@ -556,7 +562,8 @@ function renderPower(p) {
   if (state.editingCharger) return;   // ne pas écraser la saisie en cours
 
   const charge = p.charging && p.chargeW ? p.chargeW : 0;
-  const pc = p.pcEstimateW || 0;
+  const live = p.onAC && p.loadW || 0;           // un Mac récent mesure sa consommation même sur secteur
+  const pc = live || p.pcEstimateW || 0;
   const when = p.pcEstimateAt ? new Date(p.pcEstimateAt).toLocaleString(L.locale, { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }) : '';
   let head, bar = '', hint = '';
 
@@ -573,12 +580,12 @@ function renderPower(p) {
     const drain = p.drainW || 0;   // la batterie aide un chargeur qui ne suffit pas
     const total = Math.max(0, pc + charge - drain), max = p.chargerW || total || 1;
     const w = v => `${Math.max(0, Math.min(100, (v / max) * 100)).toFixed(1)}%`;
-    head = `<div class="watts"><b>≈ ${num(total, 0)}</b><span>W</span>${p.chargerW ? `<em>${t('power.of', { w: num(p.chargerW, 0) })}</em>` : ''}</div>
-      <p class="watts-cap">${t('power.estCap')}</p>`;
+    head = `<div class="watts"><b>${live ? '' : '≈ '}${num(total, 0)}</b><span>W</span>${p.chargerW ? `<em>${t('power.of', { w: num(p.chargerW, 0) })}</em>` : ''}</div>
+      <p class="watts-cap">${t(live ? 'power.liveCap' : 'power.estCap')}</p>`;
     const second = drain ? t('power.fromBattery', { w: num(drain) }) : t('power.recharge', { w: num(charge) });
-    bar = `<div class="split" role="img" aria-label="${esc(t('power.pc', { w: num(pc) }) + ', ' + second)}">
+    bar = `<div class="split" role="img" aria-label="${esc(t(live ? 'power.pcLive' : 'power.pc', { w: num(pc) }) + ', ' + second)}">
         <i class="pc" style="width:${w(pc - drain)}"></i><i class="bat" style="width:${w(charge)}"></i></div>
-      <div class="legend"><span><i class="pc"></i>${t('power.pc', { w: num(pc) })}</span><span><i class="bat"></i>${second}</span>
+      <div class="legend"><span><i class="pc"></i>${t(live ? 'power.pcLive' : 'power.pc', { w: num(pc) })}</span><span><i class="bat"></i>${second}</span>
         ${p.chargerW ? `<span><i></i>${t('power.margin', { w: num(Math.max(0, p.chargerW - total), 0) })}</span>` : ''}</div>`;
   } else {
     head = `<div class="watts"><b>${charge ? num(charge) : '—'}</b><span>W</span></div>
@@ -594,7 +601,7 @@ function renderPower(p) {
   const rows = [
     !fixed && !desktop && [t('power.charger'), p.onAC ? chargerRow : `${t('power.unplugged')}${p.chargerW ? ' · ' + t('power.chargerMax', { w: num(p.chargerW, 0) }) : ''}`],
     p.onAC && !fixed && [t('power.rechargeRow'), charge ? `${num(charge)} W` : p.drainW ? t('power.draining', { w: num(p.drainW) }) : t('power.idle')],
-    p.onAC && !fixed && [t('power.pcRow'), pc ? `≈ ${num(pc)} W<small>${esc(t('power.measuredOn', { when }))}</small>` : t('power.notMeasured')],
+    live ? [t('power.pcNow'), `${num(live)} W<small>${esc(t('power.measuredNow'))}</small>`] : p.onAC && !fixed && [t('power.pcRow'), pc ? `≈ ${num(pc)} W<small>${esc(t('power.measuredOn', { when }))}</small>` : t('power.notMeasured')],
     [t('power.usbRow'), `${num(p.usbW || 0)} W`],
   ].filter(Boolean);
 
@@ -662,12 +669,12 @@ function renderHistory() {
 }
 
 // ------------------------------------------------------------------ notifications internes
-function toast(title, body, category = 'usb', warn = false) {
+function toast(title, body, category = 'usb', warn = false, ms = 4000) {
   const el = document.createElement('div');
   el.className = 'toast' + (warn ? ' warn' : '');
   el.innerHTML = `${catTile(category)}<div><b>${esc(title)}</b><span>${esc(body)}</span></div>`;
   $('#toasts').append(el);
-  setTimeout(() => { el.classList.add('out'); setTimeout(() => el.remove(), 260); }, 4000);
+  setTimeout(() => { el.classList.add('out'); setTimeout(() => el.remove(), 260); }, ms);
 }
 // Quand la fenêtre est cachée, c'est l'application qui envoie une notification du système
 
@@ -678,7 +685,7 @@ async function load() {
     state.snap = s.snapshot; state.history = s.history; state.openAtLogin = s.openAtLogin; state.langPref = s.langPref;
     state.version = s.version;
     if (s.prefs) state.prefs = s.prefs;
-    os = s.os || os;
+    os = document.documentElement.dataset.os = s.os || os;
     state.shortcutCommand = s.shortcutCommand || null;   // Wayland : raccourci à créer dans les réglages du bureau
     document.querySelector('[data-quit]').hidden = os !== 'linux' || !api.quit;   // l'icône et son menu n'existent pas sur tous les bureaux
     L = I18N.create(s.lang, os);
@@ -686,6 +693,7 @@ async function load() {
     beat();
     syncLoginItem();
     applyLang();
+    if (s.misplaced) toast(L.t('mac.misplaced'), L.t('mac.misplacedBody'), 'usb', true, 14000);
     // Laisse la fenêtre s'ajuster à la hauteur réelle du contenu (premier lancement)
     requestAnimationFrame(() => api.reportContentHeight(Math.ceil(document.querySelector('.page').getBoundingClientRect().bottom)));
   } catch (e) {
@@ -743,6 +751,11 @@ api.onSnapshot(({ snapshot, events, prefs, alerts = [], history }) => {
 const wake = () => { if (!asleep() && state.dirty) render(); syncNetPolling(); };
 document.addEventListener('visibilitychange', wake);
 api.onMinimized?.(on => { minimized = on; wake(); });
+// Les boutons d'un Mac gardent leur taille quand on agrandit l'interface : la place à leur laisser en dépend
+const syncZoom = () => document.documentElement.style.setProperty('--zoom', window.innerWidth > 0 && window.outerWidth > 0 ? (window.outerWidth / window.innerWidth).toFixed(3) : 1);
+if (os === 'macos') { syncZoom(); window.addEventListener('resize', syncZoom); }
+api.onFullscreen?.(on => document.documentElement.classList.toggle('fullscreen', on));
+api.onSettings?.(() => openPanel('general'));
 
 // ------------------------------------------------------------------ exports
 const sorted = s => s.devices.slice().sort((a, b) => ORDER.indexOf(a.category) - ORDER.indexOf(b.category) || L.deviceName(a).localeCompare(L.deviceName(b), L.locale));
@@ -913,7 +926,11 @@ document.addEventListener('click', e => {
     return;
   }
   if (e.target.closest('[data-login-item]')) {
-    api.setOpenAtLogin(!state.openAtLogin).then(on => { state.openAtLogin = on; syncLoginItem(); });
+    const wanted = !state.openAtLogin;
+    api.setOpenAtLogin(wanted).then(on => {
+      state.openAtLogin = on; syncLoginItem();
+      if (wanted && !on && os === 'macos') toast(L.t('mac.misplaced'), L.t('mac.misplacedBody'), 'usb', true, 14000);   // lancé depuis l'image disque
+    });
     return;
   }
   if (e.target.closest('[data-quit]')) { api.quit(); return; }
@@ -983,14 +1000,15 @@ document.addEventListener('contextmenu', e => { if (!e.target.closest('input, te
 const BROWSER_KEYS = new Set(['p', 'r', 'f', 'g', 'j', 'u', 's', 'o', 'n', 't', 'w', 'h']);
 
 document.addEventListener('keydown', e => {
-  const ctrl = e.ctrlKey || e.metaKey;
+  // Sur Mac, la touche ⌘ ; ses autres raccourcis (⌘W, ⌘H, ⌘Q…) sont ceux du menu, en haut de l'écran
+  const mac = os === 'macos', ctrl = mac ? e.metaKey : e.ctrlKey || e.metaKey;
   if (ctrl && (e.key === '+' || e.key === '=')) { e.preventDefault(); api.setZoom?.('in'); return; }
   if (ctrl && e.key === '-') { e.preventDefault(); api.setZoom?.('out'); return; }
   if (ctrl && e.key === '0') { e.preventDefault(); api.setZoom?.('reset'); return; }
-  if ((ctrl && BROWSER_KEYS.has(e.key.toLowerCase())) || (ctrl && e.shiftKey && e.key.toLowerCase() === 'i') || ['F3', 'F7', 'F12'].includes(e.key)) { e.preventDefault(); return; }
-  if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') { e.preventDefault(); $('#q').focus(); $('#q').select(); }
+  if ((ctrl && !mac && BROWSER_KEYS.has(e.key.toLowerCase())) || (ctrl && e.shiftKey && e.key.toLowerCase() === 'i') || ['F3', 'F7', 'F12'].includes(e.key)) { e.preventDefault(); return; }
+  if (ctrl && e.key.toLowerCase() === 'k') { e.preventDefault(); $('#q').focus(); $('#q').select(); }
   if (e.key === 'F5') { e.preventDefault(); refresh(); }
-  if ((e.ctrlKey || e.metaKey) && e.key === ',') { e.preventDefault(); openPanel('general'); }
+  if (ctrl && e.key === ',') { e.preventDefault(); openPanel('general'); }
   if (e.key === 'Escape') {
     closeMenu();
     if (document.activeElement === $('#q')) { $('#q').value = ''; state.q = ''; renderDevices(state.snap); }
@@ -1085,7 +1103,13 @@ const segment = group => `<div class="seg" role="radiogroup" aria-label="${esc(L
 
 let panelTab = 'appearance';   // onglet du panneau : apparence ou paramètres
 const SHORTCUTS = ['CommandOrControl+Alt+P', 'CommandOrControl+Shift+P', 'Alt+Shift+P'];
-const keysLabel = accel => accel.replace('CommandOrControl', 'Ctrl').split('+').join(' + ');
+// « Ctrl + Alt + P », ou « ⌥⌘P » dans l'ordre qu'emploie Apple
+const MAC_KEYS = { Alt: '⌥', Shift: '⇧', CommandOrControl: '⌘' };
+const keysLabel = accel => {
+  const keys = accel.split('+');
+  if (os !== 'macos') return accel.replace('CommandOrControl', 'Ctrl').split('+').join(' + ');
+  return Object.keys(MAC_KEYS).filter(k => keys.includes(k)).map(k => MAC_KEYS[k]).join('') + keys.at(-1);
+};
 
 function renderPanel() {
   const t = L.t;
@@ -1279,6 +1303,17 @@ try {
 } catch {}
 function sideOf(key) { return SIDES.find(side => mapLayout[side].includes(key)) || null; }
 
+// Tant que l'utilisateur n'a rien placé : les prises dont le système dit l'emplacement (Mac), de l'écran vers l'utilisateur
+function layoutOf(s) {
+  if (SIDES.some(side => mapLayout[side].length)) return mapLayout;
+  const auto = { back: [], left: [], right: [], front: [] };
+  for (const p of [...(s?.ports || [])].sort((a, b) => (/-front/.test(a.place) ? 1 : 0) - (/-front/.test(b.place) ? 1 : 0))) {
+    const side = SIDES.find(x => (p.place || '').startsWith(x));
+    if (side) auto[side].push(p.id);
+  }
+  return auto;
+}
+
 function setPortsView(view) {
   portsView = view === 'map' ? 'map' : 'list';
   if (portsView === 'list') mapEdit = false;
@@ -1292,6 +1327,8 @@ function shortLabel(type, p = {}) {
     case 'usb-a': return (p.usb3 ? 'A3' : 'A2') + (p.n ? `·${p.n}` : '');
     case 'usb': return (p.usb3 ? 'USB3' : 'USB2') + (p.n ? `·${p.n}` : '');
     case 'hdmi': return 'HDMI';
+    case 'magsafe': return 'MagSafe';
+    case 'sd': return 'SD';
     case 'dp': case 'dp-usb4': return 'DP';
     case 'dvi': return 'DVI';
     case 'vga': return 'VGA';
@@ -1334,8 +1371,9 @@ function renderMap(s) {
       ${mapEdit ? 'draggable="true"' : x.device ? `data-goto="${esc(x.device.id)}"` : ''} title="${esc(what)}" aria-label="${esc(what)}">
       ${glyph(x.type)}<span>${esc(x.short)}</span></button>`;
   };
+  const layout = layoutOf(s);
   const side = name => {
-    const keys = mapLayout[name].filter(k => slots.has(k));
+    const keys = layout[name].filter(k => slots.has(k));
     keys.forEach(k => placed.add(k));
     return `<div class="side ${name}" data-side="${name}">${mapEdit ? `<span class="side-label">${esc(L.t('map.' + name))}</span>` : ''}${keys.map(k => chip(slots.get(k))).join('')}</div>`;
   };
@@ -1357,6 +1395,7 @@ function renderMap(s) {
 }
 
 function moveSlot(key, side, before) {
+  mapLayout = { ...layoutOf(state.snap) };
   for (const n of SIDES) mapLayout[n] = mapLayout[n].filter(k => k !== key);
   if (side !== 'tray') {
     const list = mapLayout[side], i = before ? list.indexOf(before) : -1;

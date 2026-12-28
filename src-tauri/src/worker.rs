@@ -12,7 +12,6 @@ use serde_json::Value;
 use std::sync::mpsc::{channel, Receiver, RecvTimeoutError, Sender};
 use std::time::{Duration, Instant};
 use tauri::{AppHandle, Emitter, Manager};
-use tauri_plugin_notification::NotificationExt;
 
 const DEBOUNCE: Duration = Duration::from_millis(800);
 const POWER_SETTLE: Duration = Duration::from_secs(8);
@@ -24,7 +23,7 @@ enum Req {
     Now(Option<Sender<Result<Snapshot, String>>>),
     Changed { power: bool },
     Eject(String, Sender<EjectResult>),
-    /// Éjection menée sur un autre fil (Linux)
+    /// Éjection menée sur un autre fil (Linux, Mac)
     Ejected(String, EjectResult),
 }
 
@@ -60,9 +59,9 @@ impl Worker {
 
     /// Éjecte l'appareil USB indiqué (identifiant venu du collecteur, jamais de l'interface)
     pub fn eject(&self, target: String) -> Result<EjectResult, String> {
-        // Linux attend que tout soit écrit sur la clé, parfois plusieurs minutes : la collecte continue pendant ce temps.
-        // Windows répond tout de suite, et refuserait si une collecte lisait le disque au même moment : chacun son tour.
-        if cfg!(target_os = "linux") {
+        // Linux et le Mac attendent que tout soit écrit sur la clé, parfois plusieurs minutes : la collecte continue pendant ce
+        // temps. Windows répond tout de suite, et refuserait si une collecte lisait le disque au même moment : chacun son tour.
+        if !cfg!(windows) {
             let r = collect::eject(&target);
             let _ = self.tx.send(Req::Ejected(target, r.clone()));
             return Ok(r);
@@ -254,7 +253,5 @@ fn notify_news(app: &AppHandle, shared: &SharedState, s: &Snapshot, news: &News)
 }
 
 pub fn notify(app: &AppHandle, title: &str, body: &str) {
-    if let Err(e) = app.notification().builder().title(title).body(os::notification_body(body)).show() {
-        log::write(&format!("notification refusée : {e}"));
-    }
+    os::notify(app, title, body);
 }

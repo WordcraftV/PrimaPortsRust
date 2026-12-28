@@ -5,8 +5,8 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Mutex;
 use tauri::{AppHandle, Manager};
 
-#[cfg(windows)]
-#[path = "windows.rs"]
+#[cfg(any(windows, target_os = "macos"))]
+#[path = "native.rs"]
 mod imp;
 #[cfg(target_os = "linux")]
 #[path = "linux.rs"]

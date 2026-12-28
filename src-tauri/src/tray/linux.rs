@@ -70,14 +70,14 @@ impl ksni::Tray for Tray {
 }
 
 /// Image dans l'ordre attendu par le bureau : transparence, rouge, vert, bleu
-fn image(app: &AppHandle) -> ksni::Icon {
-    let i = crate::icon::tray_icon(app);
+fn image() -> ksni::Icon {
+    let (i, _) = crate::icon::tray_icon();
     let data = i.rgba().chunks_exact(4).flat_map(|p| [p[3], p[0], p[1], p[2]]).collect();
     ksni::Icon { width: i.width() as i32, height: i.height() as i32, data }
 }
 
 pub fn create(app: &AppHandle, entries: Vec<Entry>) -> tauri::Result<()> {
-    let tray = Tray { app: app.clone(), image: image(app), tooltip: PRODUCT.into(), entries };
+    let tray = Tray { app: app.clone(), image: image(), tooltip: PRODUCT.into(), entries };
     // Bureau qui n'affiche pas (encore) d'icônes : on s'annonce quand même. Sans session de bureau, RustPorts s'en passe.
     match tray.assume_sni_available(true).spawn() {
         Ok(h) => *TRAY.lock().unwrap() = Some(h),
@@ -95,8 +95,8 @@ fn update(f: impl FnOnce(&mut Tray)) {
 pub fn set_menu(_: &AppHandle, entries: Vec<Entry>) {
     update(|t| t.entries = entries);
 }
-pub fn set_icon(app: &AppHandle) {
-    let i = image(app);
+pub fn set_icon(_: &AppHandle) {
+    let i = image();
     update(|t| t.image = i);
 }
 pub fn set_tooltip(_: &AppHandle, text: String) {

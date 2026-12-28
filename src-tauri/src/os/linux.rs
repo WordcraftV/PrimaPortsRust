@@ -1,8 +1,10 @@
 //! Réglages propres à Linux, selon les conventions des bureaux (freedesktop.org) : données dans `~/.config`, démarrage par
 //! `~/.config/autostart`, icône près de l'horloge si le bureau en affiche.
-use rustports_core::PRODUCT;
+use rustports_core::{log, PRODUCT};
 use std::os::unix::fs::DirBuilderExt;
 use std::path::{Path, PathBuf};
+use tauri::AppHandle;
+use tauri_plugin_notification::NotificationExt;
 
 fn var(name: &str) -> Option<String> {
     std::env::var(name).ok().filter(|v| !v.trim().is_empty())
@@ -33,9 +35,12 @@ pub fn data_dir(_: &str, _: bool) -> Option<(PathBuf, Option<&'static str>)> {
 }
 /// Aucune version précédente sous Linux : rien n'a été repris
 pub fn forget_adopted_history() {}
-pub fn register_notifications(_: &str) {}
-pub fn notification_body(text: &str) -> String {
-    rustports_core::desktop::notification_body(text)
+pub fn register_notifications(_: &AppHandle, _: &str) {}
+pub fn notify(app: &AppHandle, title: &str, body: &str) {
+    let body = rustports_core::desktop::notification_body(body);
+    if let Err(e) = app.notification().builder().title(title).body(body).show() {
+        log::write(&format!("notification refusée : {e}"));
+    }
 }
 
 // ------------------------------------------------------------------ démarrage avec la session

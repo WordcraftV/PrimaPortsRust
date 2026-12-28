@@ -1,6 +1,6 @@
 //! Textes affichés hors de la fenêtre : menu de l'icône près de l'horloge et notifications.
 //! Ils sont repris tels quels de `ui/i18n.js` (un test de `npm test` vérifie qu'ils restent identiques), y compris ceux
-//! qui changent sous Linux (clés « …@linux »).
+//! qui changent sous Linux ou sur Mac (clés « …@linux », « …@macos »).
 use crate::engine::Engine;
 use crate::model::{Advice, Device, Port, Snapshot};
 
@@ -10,11 +10,13 @@ pub const STRINGS: &[(&str, &str, &str)] = &[
     ("tray.refresh", "Réanalyser", "Rescan"),
     ("tray.login", "Lancer au démarrage de {os}", "Start with {os}"),
     ("tray.login@linux", "Lancer au démarrage du PC", "Start when I log in"),
+    ("tray.login@macos", "Lancer à l’ouverture de session", "Open at login"),
     ("tray.quit", "Quitter", "Quit"),
     ("tray.tooltip", "{product} — {n} port actif", "{product} — {n} active port"),
     ("tray.tooltipMany", "{product} — {n} ports actifs", "{product} — {n} active ports"),
     ("notif.stillRunning", "{product} reste actif", "{product} is still running"),
     ("notif.stillRunningBody", "Il continue de surveiller vos ports depuis la zone de notification.", "It keeps watching your ports from the notification area."),
+    ("notif.stillRunningBody@macos", "Il continue de surveiller vos ports depuis la barre des menus, en haut de l’écran.", "It keeps watching your ports from the menu bar, at the top of the screen."),
     ("notif.stillRunningNoTray", "Il continue de surveiller vos ports. Pour rouvrir sa fenêtre, relancez {product} depuis le menu des applications.", "It keeps watching your ports. To open its window again, start {product} from the applications menu."),
     (
         "start.former",
@@ -32,6 +34,37 @@ pub const STRINGS: &[(&str, &str, &str)] = &[
     ("name.dockUsb", "Station d’accueil USB", "USB dock"),
     ("name.dockTb", "Station d’accueil Thunderbolt", "Thunderbolt dock"),
     ("name.adapter", "Adaptateur multiport USB‑C", "USB‑C multiport adapter"),
+    ("port.magsafe", "MagSafe", "MagSafe"),
+    ("port.sd", "Carte SD", "SD card"),
+    ("name.sdCard", "Carte SD", "SD card"),
+    ("name.disk", "Disque externe", "External drive"),
+    ("name.virtualDisplay", "Écran sans fil (AirPlay, Sidecar)", "Wireless display (AirPlay, Sidecar)"),
+    ("port.place.left", "à gauche", "left"),
+    ("port.place.right", "à droite", "right"),
+    ("port.place.back", "à l’arrière", "back"),
+    ("port.place.front", "à l’avant", "front"),
+    ("port.place.left-back", "à gauche, vers l’écran", "left, near the screen"),
+    ("port.place.left-front", "à gauche, vers vous", "left, near you"),
+    ("port.place.right-back", "à droite, vers l’écran", "right, near the screen"),
+    ("port.place.right-front", "à droite, vers vous", "right, near you"),
+    ("mac.about", "À propos de {product}", "About {product}"),
+    ("mac.settings", "Réglages…", "Settings…"),
+    ("mac.hide", "Masquer {product}", "Hide {product}"),
+    ("mac.hideOthers", "Masquer les autres", "Hide Others"),
+    ("mac.showAll", "Tout afficher", "Show All"),
+    ("mac.quit", "Quitter {product}", "Quit {product}"),
+    ("mac.edit", "Édition", "Edit"),
+    ("mac.undo", "Annuler", "Undo"),
+    ("mac.redo", "Rétablir", "Redo"),
+    ("mac.cut", "Couper", "Cut"),
+    ("mac.copy", "Copier", "Copy"),
+    ("mac.paste", "Coller", "Paste"),
+    ("mac.selectAll", "Tout sélectionner", "Select All"),
+    ("mac.window", "Fenêtre", "Window"),
+    ("mac.minimize", "Placer dans le Dock", "Minimize"),
+    ("mac.zoom", "Réduire/agrandir", "Zoom"),
+    ("mac.fullscreen", "Plein écran", "Full Screen"),
+    ("mac.close", "Fermer", "Close"),
     ("port.thunderbolt", "Thunderbolt", "Thunderbolt"),
     ("port.n", " n°{n}", " #{n}"),
     ("port.power", "Prise d'alimentation", "Power input"),
@@ -54,8 +87,10 @@ pub const STRINGS: &[(&str, &str, &str)] = &[
     ("adv.screen", "Écran sous-employé", "Display below its best"),
     ("adv.screen.size", "{name} affiche {now} alors que sa définition d’origine est {best} : l’image est moins nette. À régler dans Paramètres → Système → Affichage.", "{name} shows {now} although its native resolution is {best}: the picture is less sharp. Change it in Settings → System → Display."),
     ("adv.screen.size@linux", "{name} affiche {now} alors que sa définition d’origine est {best} : l’image est moins nette. À changer dans les réglages d’affichage du bureau.", "{name} shows {now} although its native resolution is {best}: the picture is less sharp. Change it in the display settings of your desktop."),
+    ("adv.screen.size@macos", "{name} affiche {now} alors que sa définition d’origine est {best} : l’image est moins nette. À changer dans Réglages Système → Moniteurs.", "{name} shows {now} although its native resolution is {best}: the picture is less sharp. Change it in System Settings → Displays."),
     ("adv.screen.hz", "{name} tourne à {now} alors qu’il peut monter à {best} à cette définition. À régler dans Paramètres → Système → Affichage → Affichage avancé.", "{name} runs at {now} although it can reach {best} at this resolution. Change it in Settings → System → Display → Advanced display."),
     ("adv.screen.hz@linux", "{name} tourne à {now} alors qu’il peut monter à {best} à cette définition. À changer dans les réglages d’affichage du bureau.", "{name} runs at {now} although it can reach {best} at this resolution. Change it in the display settings of your desktop."),
+    ("adv.screen.hz@macos", "{name} tourne à {now} alors qu’il peut monter à {best} à cette définition. À changer dans Réglages Système → Moniteurs.", "{name} runs at {now} although it can reach {best} at this resolution. Change it in System Settings → Displays."),
     ("tray.eject", "Éjecter {name}", "Eject {name}"),
     ("ev.loose", "Déconnexions à répétition", "Keeps disconnecting"),
     ("ej.ok", "Peut être débranché", "Safe to unplug"),
@@ -105,7 +140,7 @@ impl Lang {
 
 pub struct Text {
     pub lang: Lang,
-    /// Système nommé dans les textes (« Windows », « Linux »)
+    /// Système nommé dans les textes (« Windows », « Linux », « macOS »)
     pub os: &'static str,
 }
 
@@ -117,9 +152,16 @@ impl Text {
     /// Texte d'une clé, avec ses paramètres `{nom}` remplacés ; `{product}` est le nom de l'application, `{os}` le système
     pub fn t(&self, key: &str, params: &[(&str, String)]) -> String {
         let row = |wanted: &str| STRINGS.iter().find(|(k, _, _)| *k == wanted);
-        let own = if self.os == "Linux" { row(&format!("{key}@linux")) } else { None };
+        let own = match self.os {
+            "Linux" => row(&format!("{key}@linux")),
+            "macOS" => row(&format!("{key}@macos")),
+            _ => None,
+        };
         let s = own.or_else(|| row(key)).map(|(_, fr, en)| if self.lang == Lang::Fr { *fr } else { *en }).unwrap_or(key);
         let mut out = s.replace("{product}", crate::PRODUCT).replace("{os}", self.os);
+        if self.os == "macOS" {
+            out = out.replace("PC", "Mac"); // « le PC », « the PC » : la phrase reste juste
+        }
         for (k, v) in params {
             out = out.replace(&format!("{{{k}}}"), v);
         }

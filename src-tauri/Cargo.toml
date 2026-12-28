@@ -16,15 +16,27 @@ tauri-build = { version = "2", features = [] }
 rustports-core = { path = "../crates/core" }
 tauri = { version = "2", features = ["image-png"] }
 tauri-plugin-single-instance = "2"
-tauri-plugin-notification = "2"
 tauri-plugin-global-shortcut = "2"
 tauri-plugin-dialog = "2"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 
-# Icône près de l'horloge : celle de Tauri sous Windows ; sous Linux, en pur Rust, avec le clic gauche qui ouvre la fenêtre
-[target.'cfg(windows)'.dependencies]
-rustports-tray-windows = { path = "../crates/tray-windows" }
+# Icône près de l'horloge : celle de Tauri sous Windows et sur Mac ; sous Linux, en pur Rust, avec le clic gauche qui ouvre la
+# fenêtre
+[target.'cfg(any(windows, target_os = "macos"))'.dependencies]
+rustports-tray-native = { path = "../crates/tray-native" }
+
+# Mac : ses notifications actuelles, et non les anciennes qu'emploie le module de Tauri
+[target.'cfg(not(target_os = "macos"))'.dependencies]
+tauri-plugin-notification = "2"
+
+[target.'cfg(target_os = "macos")'.dependencies]
+libc = "0.2"
+block2 = "0.6"
+objc2 = "0.6"
+objc2-foundation = { version = "0.3", default-features = false, features = ["std", "block2", "NSArray", "NSBundle", "NSData", "NSError", "NSLocale", "NSString", "NSURL", "NSUUID"] }
+objc2-app-kit = { version = "0.3", default-features = false, features = ["std", "NSApplication", "NSImage", "NSResponder"] }
+objc2-user-notifications = { version = "0.3", default-features = false, features = ["std", "block2", "bitflags", "UNNotification", "UNNotificationContent", "UNNotificationRequest", "UNNotificationResponse", "UNNotificationSettings", "UNNotificationSound", "UNNotificationTrigger", "UNUserNotificationCenter"] }
 
 [target.'cfg(target_os = "linux")'.dependencies]
 ksni = { version = "0.3", default-features = false, features = ["async-io", "blocking"] }

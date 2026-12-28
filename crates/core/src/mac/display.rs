@@ -89,7 +89,7 @@ pub fn known(r: &Registry) -> Vec<Known> {
 /// Diagonale en pouces ; un vidéoprojecteur ou un téléviseur annonce parfois une taille nulle ou celle d'un format (16 × 9 cm)
 pub fn diagonal(s: &Shown) -> Option<f64> {
     let inches = (s.width_mm.powi(2) + s.height_mm.powi(2)).sqrt() / 25.4;
-    (inches >= 8.0 && inches < 200.0).then(|| (inches * 10.0).round() / 10.0)
+    (8.0..200.0).contains(&inches).then(|| (inches * 10.0).round() / 10.0)
 }
 
 #[cfg(target_os = "macos")]

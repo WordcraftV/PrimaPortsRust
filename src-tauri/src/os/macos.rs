@@ -1,0 +1,272 @@
+//! Réglages propres au Mac, selon ses usages : données dans la Bibliothèque de l'utilisateur, démarrage par un « agent » à son nom,
+//! notifications avec l'accord de l'utilisateur, présence dans le Dock seulement quand la fenêtre est ouverte.
+use crate::{window, SharedState};
+use objc2::rc::Retained;
+use objc2::runtime::{AnyClass, AnyObject, Bool, NSObject, NSObjectProtocol, ProtocolObject};
+use objc2::{define_class, msg_send, AnyThread, MainThreadMarker};
+use objc2_app_kit::{NSApplication, NSImage};
+use objc2_foundation::{NSBundle, NSData, NSError, NSLocale, NSString, NSURL, NSUUID};
+use objc2_user_notifications::{
+    UNAuthorizationOptions, UNMutableNotificationContent, UNNotification, UNNotificationPresentationOptions, UNNotificationRequest, UNNotificationResponse, UNNotificationSound, UNUserNotificationCenter, UNUserNotificationCenterDelegate,
+};
+use rustports_core::{log, PRODUCT};
+use std::path::{Path, PathBuf};
+use std::sync::OnceLock;
+use std::time::Duration;
+use tauri::{ActivationPolicy, AppHandle, Manager};
+
+fn library() -> PathBuf {
+    std::env::var_os("HOME").map(PathBuf::from).unwrap_or_else(std::env::temp_dir).join("Library")
+}
+/// Charge une bibliothèque d'Apple au premier usage seulement : RustPorts reste léger tant qu'elle ne sert pas
+fn load(framework: &str) -> bool {
+    let Ok(path) = std::ffi::CString::new(format!("/System/Library/Frameworks/{framework}.framework/{framework}")) else { return false };
+    unsafe { !libc::dlopen(path.as_ptr(), libc::RTLD_LAZY).is_null() }
+}
+
+pub fn prepare() {}
+
+/// Dossier des données, réservé à l'utilisateur : il contient l'historique de ses appareils
+pub fn data_dir(_: &str, _: bool) -> Option<(PathBuf, Option<&'static str>)> {
+    use std::os::unix::fs::DirBuilderExt;
+    let dir = library().join("Application Support").join(PRODUCT);
+    let _ = std::fs::DirBuilder::new().recursive(true).mode(0o700).create(&dir);
+    Some((dir, None))
+}
+/// Aucune version précédente sur Mac : rien n'a été repris
+pub fn forget_adopted_history() {}
+
+// ------------------------------------------------------------------ démarrage avec la session
+fn identifier() -> String {
+    NSBundle::mainBundle().bundleIdentifier().map(|i| i.to_string()).unwrap_or_else(|| "io.github.wordcraftv.rustports".into())
+}
+fn agent() -> PathBuf {
+    library().join("LaunchAgents").join(format!("{}.plist", identifier()))
+}
+/// Lancé depuis l'image disque, ou depuis une copie provisoire que fait macOS quand l'application n'a pas été rangée : ce chemin
+/// n'existera plus au prochain démarrage
+fn is_misplaced(program: &Path) -> bool {
+    let p = program.to_string_lossy();
+    p.starts_with("/Volumes/") || p.contains("/AppTranslocation/")
+}
+pub fn misplaced() -> bool {
+    std::env::current_exe().is_ok_and(|p| is_misplaced(&p))
+}
+fn xml(text: &str) -> String {
+    text.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;")
+}
+fn agent_text(program: &Path, id: &str) -> String {
+    let (program, id) = (xml(&program.to_string_lossy()), xml(id));
+    format!(
+        r#"<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>Label</key>
+	<string>{id}</string>
+	<key>AssociatedBundleIdentifiers</key>
+	<string>{id}</string>
+	<key>ProgramArguments</key>
+	<array>
+		<string>{program}</string>
+		<string>--hidden</string>
+	</array>
+	<key>RunAtLoad</key>
+	<true/>
+	<key>LimitLoadToSessionType</key>
+	<string>Aqua</string>
+	<key>ProcessType</key>
+	<string>Interactive</string>
+</dict>
+</plist>
+"#
+    )
+}
+/// L'utilisateur a coupé RustPorts dans Réglages → Ouverture : macOS garde le fichier, mais ne le lance plus
+fn refused_by_user(file: &Path) -> bool {
+    const REQUIRES_APPROVAL: isize = 2;
+    if !load("ServiceManagement") {
+        return false;
+    }
+    let Some(class) = AnyClass::get(c"SMAppService") else { return false };
+    let url = NSURL::fileURLWithPath(&NSString::from_str(&file.to_string_lossy()));
+    let status: isize = unsafe { msg_send![class, statusForLegacyURL: &*url] };
+    status == REQUIRES_APPROVAL
+}
+
+pub fn open_at_login() -> bool {
+    let Ok(program) = std::env::current_exe() else { return false };
+    let file = agent();
+    std::fs::read_to_string(&file).is_ok_and(|t| t == agent_text(&program, &identifier())) && !refused_by_user(&file)
+}
+pub fn set_open_at_login(on: bool) -> bool {
+    let file = agent();
+    match std::env::current_exe() {
+        Ok(program) if on && !is_misplaced(&program) => {
+            if let Some(dir) = file.parent() {
+                let _ = std::fs::create_dir_all(dir);
+            }
+            let _ = std::fs::write(&file, agent_text(&program, &identifier()));
+        }
+        _ => {
+            let _ = std::fs::remove_file(&file);
+        }
+    }
+    open_at_login()
+}
+
+// ------------------------------------------------------------------ système
+fn sysctl(key: &std::ffi::CStr) -> String {
+    let (mut buf, mut len) = ([0u8; 128], 128usize);
+    let ok = unsafe { libc::sysctlbyname(key.as_ptr(), buf.as_mut_ptr() as *mut _, &mut len, std::ptr::null_mut(), 0) } == 0;
+    if ok { String::from_utf8_lossy(&buf[..len.min(128)]).trim_matches('\0').to_string() } else { String::new() }
+}
+/// Version du système, pour le journal de diagnostic
+pub fn version() -> String {
+    format!("macOS {} ({}) · {} · {}", sysctl(c"kern.osproductversion"), sysctl(c"kern.osversion"), sysctl(c"hw.model"), std::env::consts::ARCH)
+}
+/// Première langue choisie dans les Réglages (« fr-FR »)
+pub fn locale() -> String {
+    NSLocale::preferredLanguages().firstObject().map(|l| l.to_string()).unwrap_or_default()
+}
+/// La barre des menus affiche toujours l'icône
+pub fn tray_available() -> bool {
+    true
+}
+/// Un raccourci global est toujours possible : aucune commande à indiquer
+pub fn shortcut_command() -> Option<String> {
+    None
+}
+pub fn knows_window_position() -> bool {
+    true
+}
+
+/// Dans le Dock et le sélecteur d'applications quand la fenêtre est ouverte ; seulement dans la barre des menus sinon
+pub fn in_dock(app: &AppHandle, on: bool) {
+    let _ = app.set_activation_policy(if on { ActivationPolicy::Regular } else { ActivationPolicy::Accessory });
+}
+/// Logo choisi par l'utilisateur, dans le Dock ; `None` : celui de l'application
+pub fn set_dock_icon(png: Option<&[u8]>) {
+    let Some(mtm) = MainThreadMarker::new() else { return };
+    let image = png.and_then(|b| NSImage::initWithData(NSImage::alloc(), &NSData::with_bytes(b)));
+    unsafe { NSApplication::sharedApplication(mtm).setApplicationIconImage(image.as_deref()) };
+}
+
+// ------------------------------------------------------------------ notifications
+static APP: OnceLock<AppHandle> = OnceLock::new();
+
+define_class!(
+    /// Reçoit les questions de macOS sur nos notifications
+    #[unsafe(super(NSObject))]
+    #[name = "RustPortsNotificationDelegate"]
+    struct Delegate;
+
+    unsafe impl NSObjectProtocol for Delegate {}
+
+    unsafe impl UNUserNotificationCenterDelegate for Delegate {
+        /// Affichée même si RustPorts est l'application active : la fenêtre peut être fermée
+        #[unsafe(method(userNotificationCenter:willPresentNotification:withCompletionHandler:))]
+        fn will_present(&self, _center: &UNUserNotificationCenter, _notification: &UNNotification, done: &block2::DynBlock<dyn Fn(UNNotificationPresentationOptions)>) {
+            done.call((UNNotificationPresentationOptions::Banner | UNNotificationPresentationOptions::List | UNNotificationPresentationOptions::Sound,));
+        }
+
+        /// Clic sur une notification : la fenêtre s'ouvre
+        #[unsafe(method(userNotificationCenter:didReceiveNotificationResponse:withCompletionHandler:))]
+        fn did_receive(&self, _center: &UNUserNotificationCenter, _response: &UNNotificationResponse, done: &block2::DynBlock<dyn Fn()>) {
+            if let Some(app) = APP.get() {
+                let handle = app.clone();
+                let _ = app.run_on_main_thread(move || window::show(&handle));
+            }
+            done.call(());
+        }
+    }
+);
+
+/// Centre de notifications ; rien si le programme est lancé hors de son application (essais), où Apple l'interdit
+fn center() -> Option<Retained<UNUserNotificationCenter>> {
+    NSBundle::mainBundle().bundleIdentifier()?;
+    Some(UNUserNotificationCenter::currentNotificationCenter())
+}
+/// À faire au démarrage : un clic sur une notification peut relancer l'application
+pub fn register_notifications(app: &AppHandle, _: &str) {
+    let _ = APP.set(app.clone());
+    if let Some(c) = center() {
+        let delegate: Retained<Delegate> = unsafe { msg_send![Delegate::alloc(), init] };
+        c.setDelegate(Some(ProtocolObject::from_ref(&*delegate)));
+        std::mem::forget(delegate); // le centre ne le garde pas lui-même
+    }
+}
+/// La première fois, macOS demande à l'utilisateur s'il accepte les notifications
+pub fn notify(_: &AppHandle, title: &str, body: &str) {
+    let Some(c) = center() else { return };
+    let (title, body) = (title.to_string(), body.to_string());
+    let wanted = UNAuthorizationOptions::Alert | UNAuthorizationOptions::Sound;
+    let answer = block2::RcBlock::new(move |granted: Bool, error: *mut NSError| {
+        if !granted.as_bool() {
+            let why = unsafe { error.as_ref() }.map(|e| format!(" ({} {})", e.domain(), e.code())).unwrap_or_default();
+            log::write(&format!("notifications refusées{why}"));
+            return;
+        }
+        let content = UNMutableNotificationContent::new();
+        content.setTitle(&NSString::from_str(&title));
+        content.setBody(&NSString::from_str(&body));
+        content.setSound(Some(&UNNotificationSound::defaultSound()));
+        let request = UNNotificationRequest::requestWithIdentifier_content_trigger(&NSUUID::UUID().UUIDString(), &content, None);
+        let sent = block2::RcBlock::new(|error: *mut NSError| {
+            if let Some(e) = unsafe { error.as_ref() } {
+                log::write(&format!("notification refusée ({} {})", e.domain(), e.code()));
+            }
+        });
+        if let Some(c) = center() {
+            c.addNotificationRequest_withCompletionHandler(&request, Some(&sent));
+        }
+    });
+    c.requestAuthorizationWithOptions_completionHandler(wanted, &answer);
+}
+
+// ------------------------------------------------------------------ nom du réseau Wi‑Fi
+/// macOS réserve le nom du réseau aux applications autorisées à utiliser la localisation. Demandé seulement quand l'utilisateur
+/// veut voir ce nom ; RustPorts ne lit jamais sa position. À appeler sur le fil principal.
+pub fn ask_wifi_name(app: &AppHandle) {
+    const NOT_ASKED: i32 = 0;
+    if !load("CoreLocation") {
+        return;
+    }
+    let Some(class) = AnyClass::get(c"CLLocationManager") else { return };
+    let manager: Retained<AnyObject> = unsafe { msg_send![class, new] };
+    let status = |m: &AnyObject| -> i32 { unsafe { msg_send![m, authorizationStatus] } };
+    if status(&manager) != NOT_ASKED {
+        return;
+    }
+    let _: () = unsafe { msg_send![&*manager, requestWhenInUseAuthorization] };
+    std::mem::forget(manager); // la question disparaîtrait avec lui
+    let app = app.clone();
+    std::thread::spawn(move || {
+        // La réponse vient quand l'utilisateur le veut : la fiche se met à jour à ce moment-là
+        for _ in 0..180 {
+            std::thread::sleep(Duration::from_secs(1));
+            let answered = AnyClass::get(c"CLLocationManager").is_some_and(|c| {
+                let m: Retained<AnyObject> = unsafe { msg_send![c, new] };
+                status(&m) != NOT_ASKED
+            });
+            if answered {
+                app.state::<SharedState>().worker.refresh();
+                return;
+            }
+        }
+    });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn demarrage_avec_la_session() {
+        let text = agent_text(Path::new("/Applications/Mes <outils> & co/RustPorts.app/Contents/MacOS/RustPorts"), "io.github.wordcraftv.rustports");
+        assert!(text.contains("<string>/Applications/Mes &lt;outils&gt; &amp; co/RustPorts.app/Contents/MacOS/RustPorts</string>\n\t\t<string>--hidden</string>"));
+        assert!(!is_misplaced(Path::new("/Applications/RustPorts.app/Contents/MacOS/RustPorts")));
+        assert!(is_misplaced(Path::new("/Volumes/RustPorts/RustPorts.app/Contents/MacOS/RustPorts")), "lancé depuis l'image disque");
+        assert!(is_misplaced(Path::new("/private/var/folders/x/AppTranslocation/1-2/d/RustPorts.app/Contents/MacOS/RustPorts")));
+    }
+}

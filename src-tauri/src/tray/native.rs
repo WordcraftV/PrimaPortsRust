@@ -1,4 +1,4 @@
-//! Icône et menu de la zone de notification de Windows.
+//! Icône et menu : zone de notification de Windows, barre des menus du Mac.
 use super::{chosen, Entry};
 use crate::window;
 use tauri::menu::{CheckMenuItem, Menu, MenuItem, PredefinedMenuItem};
@@ -7,7 +7,7 @@ use tauri::{AppHandle, Wry};
 
 const ID: &str = "main";
 
-/// Dans un menu Windows, « & » souligne la lettre suivante : doublé, il s'affiche tel quel
+/// Dans un menu, « & » souligne la lettre suivante (Windows) ou disparaît (Mac) : doublé, il s'affiche tel quel
 fn plain(label: String) -> String {
     label.replace('&', "&&")
 }
@@ -25,9 +25,10 @@ fn menu(app: &AppHandle, entries: Vec<Entry>) -> tauri::Result<Menu<Wry>> {
 }
 
 pub fn create(app: &AppHandle, entries: Vec<Entry>) -> tauri::Result<()> {
-    TrayIconBuilder::with_id(ID)
-        .icon(crate::icon::tray_icon(app))
-        .tooltip(rustports_core::PRODUCT)
+    let (icon, one_color) = crate::icon::tray_icon();
+    let tray = TrayIconBuilder::with_id(ID);
+    let tray = if one_color { tray.icon_templated(icon) } else { tray.icon(icon) };
+    tray.tooltip(rustports_core::PRODUCT)
         .menu(&menu(app, entries)?)
         .show_menu_on_left_click(false)
         .on_tray_icon_event(|tray, event| {
@@ -47,7 +48,8 @@ pub fn set_menu(app: &AppHandle, entries: Vec<Entry>) {
 }
 pub fn set_icon(app: &AppHandle) {
     if let Some(tray) = app.tray_by_id(ID) {
-        let _ = tray.set_icon(Some(crate::icon::tray_icon(app)));
+        let (icon, one_color) = crate::icon::tray_icon();
+        let _ = if one_color { tray.set_icon_templated(Some(icon)) } else { tray.set_icon(Some(icon)) };
     }
 }
 pub fn set_tooltip(app: &AppHandle, text: String) {

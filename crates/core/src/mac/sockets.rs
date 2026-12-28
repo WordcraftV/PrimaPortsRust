@@ -124,7 +124,7 @@ pub fn read(r: &Registry) -> Vec<Socket> {
         }
     }
     let mut out: Vec<Socket> = out.into_iter().map(|(_, s)| s).collect();
-    out.sort_by(|a, b| (a.kind as u8, a.number).cmp(&(b.kind as u8, b.number)));
+    out.sort_by_key(|s| (s.kind as u8, s.number));
     out.dedup_by(|a, b| a.name == b.name);
     out
 }

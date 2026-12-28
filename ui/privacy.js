@@ -46,7 +46,7 @@
     s.devices = (s.devices || []).map(d => {
       const info = (d.info || [])
         .filter(([k]) => !SENSITIVE.has(k))
-        // Sous Linux, un volume n'a pas de lettre mais un nom, souvent choisi par son propriétaire
+        // Sous Linux et sur Mac, un volume n'a pas de lettre mais un nom, souvent choisi par son propriétaire
         .map(([k, v]) => k === 'volume' && v && typeof v === 'object' ? [k, { ...v, label: null, letter: /^[A-Z]:$/i.test(v.letter) ? v.letter : '' }] : [k, v]);
       const { alias: _nickname, eject: _ejectId, ...rest } = d;   // surnom (« Disque de Jean ») et identifiant USB avec n° de série
       return {
@@ -58,7 +58,11 @@
         info,
       };
     });
-    if (s.diagnostic) {
+    // Mac : le moteur n'y met que des valeurs techniques (types de prises, numéros de modèle), jamais un nom ni un numéro de série
+    if (s.diagnostic && s.diagnostic.sockets) {
+      const { sockets, lanes, usb, displays, thunderbolt, sounds, powerOut, registry } = s.diagnostic;
+      s.diagnostic = { sockets, lanes, usb, displays, thunderbolt, sounds, powerOut, registry };
+    } else if (s.diagnostic) {
       const hubs = new Map();
       const hub = id => { if (!hubs.has(id)) hubs.set(id, `hub-${hubs.size + 1}`); return hubs.get(id); };
       s.diagnostic = {

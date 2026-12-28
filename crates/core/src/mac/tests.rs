@@ -439,7 +439,7 @@ fn sans_fil() {
 fn rien_de_personnel_dans_le_diagnostic() {
     let s = collect(&air());
     let text = s.diagnostic.to_string();
-    for secret in ["32303437", "ABC1234", "810889804", "C4H123", "F8Y123", "aa-bb-cc", "Jean", "Photos"] {
+    for secret in ["32303437", "ABC1234", "810889804", "C4H123", "F8Y123", "aa-bb-cc", "Jean", "Photos", "Keychron", "AirPods"] {
         assert!(!text.contains(secret), "{secret}");
     }
     assert!(text.contains("WinningPowerSourceOption") && text.contains("left-back") && text.contains("Port-USB-C@1/DisplayPort"), "le nécessaire pour comprendre un Mac inconnu");
@@ -478,7 +478,310 @@ fn batterie_de_macos_27() {
     assert_eq!((p.battery_percent, p.health_percent, p.capacity_wh), (Some(62), Some(96), Some(49.4)));
 }
 
+// ------------------------------------------------------------------ autres Mac
+/// MacBook Pro : HDMI, carte SD, et le chargeur sur une prise USB‑C
+const PRO: &str = r#"
++-o Root  <class IORegistryEntry, id 0x1>
+  +-o hpm0  <class AppleARMIICDevice, id 0x10>
+  | "port-location" = <"left-back">
+  | +-o Port-USB-C@1  <class AppleTCControllerType10, id 0x11>
+  |   "PortDescription" = "Port-USB-C@1"
+  |   "PortTypeDescription" = "USB-C"
+  |   "PortNumber" = 1
+  |   "ConnectionActive" = Yes
+  |   "TransportsSupported" = ("CC","USB2","USB3","CIO","DisplayPort")
+  |   "TransportsActive" = ("CC")
+  |   +-o USB-PD  <class IOPortFeaturePowerSource, id 0x12>
+  |     "WinningPowerSourceOption" = {"Voltage (mV)"=20000,"Max Current (mA)"=4700,"Max Power (mW)"=94000}
+  +-o Port-HDMI@1  <class IOPort, id 0x20>
+  | "PortDescription" = "Port-HDMI@1"
+  | "PortTypeDescription" = "HDMI"
+  | "PortNumber" = 1
+  | "ConnectionActive" = Yes
+  | +-o DisplayPort  <class IOPortTransportStateDisplayPort, id 0x21>
+  |   "Active" = Yes
+  +-o Port-SD Card@1  <class IOPort, id 0x30>
+  | "PortDescription" = "Port-SD Card@1"
+  | "PortTypeDescription" = "SD Card"
+  | "PortNumber" = 1
+  | "ConnectionActive" = Yes
+  +-o AppleSDXC  <class AppleSDXCBlockStorageDevice, id 0x40>
+  | "Protocol Characteristics" = {"Physical Interconnect"="Secure Digital","Physical Interconnect Location"="Internal"}
+  | "Device Characteristics" = {"Product Name"="SDXC Reader"}
+  | +-o SD Media  <class IOMedia, id 0x41>
+  |   "BSD Name" = "disk6"
+  |   "Whole" = Yes
+  |   "Removable" = Yes
+  |   "Size" = 63864569856
+  |   +-o NO NAME@1  <class IOMedia, id 0x42>
+  |     "BSD Name" = "disk6s1"
+  |     "Whole" = No
+  +-o AppleCLCD2  <class AppleCLCD2, id 0x50>
+  | "Transport" = {"Upstream"="DP","Downstream"="HDMI"}
+  | "DisplayAttributes" = {"ProductAttributes"={"ManufacturerID"="GSM","LegacyManufacturerID"=7789,"ProductID"=49377,"ProductName"="LG TV SSCR2","YearOfManufacture"=2022,"WeekOfManufacture"=1}}
+  +-o AppleSmartBattery  <class AppleSmartBattery, id 0x60>
+    "BatteryInstalled" = Yes
+    "ExternalConnected" = Yes
+    "IsCharging" = No
+    "FullyCharged" = Yes
+    "CurrentCapacity" = 100
+    "MaxCapacity" = 100
+    "Voltage" = 13010
+    "Amperage" = 0
+    "AdapterDetails" = {"Watts"=94,"Name"="96W USB-C Power Adapter"}
+"#;
+
+#[test]
+fn hdmi_carte_sd_et_chargeur_usb_c() {
+    let r = Reading {
+        registry: photograph(PRO),
+        shown: vec![own_screen(), screen(7789, 49377, 1, 3840, 2160)],
+        mounts: vec![Mount { device: "disk6s1".into(), dir: "/Volumes/EOS_DIGITAL".into(), fs: "exfat".into(), size: 63.8e9, free: 12.0e9 }],
+        sounds: vec![Sound { name: "Écouteurs externes".into(), uid: "BuiltInHeadphoneOutputDevice".into(), wire: *b"bltn", output: true, source: Some(*b"hdpn"), ..Default::default() }],
+        computer: Computer { model: "MacBook Pro (14-inch, 2021)".into(), ..Default::default() },
+        ..Default::default()
+    };
+    let s = collect(&r);
+    assert_eq!(s.ports.iter().map(|p| p.kind.as_str()).collect::<Vec<_>>(), ["usb-c", "hdmi", "sd"]);
+    let tv = find(&s, "LG TV SSCR2");
+    assert_eq!((tv.connection.as_str(), port_kind(&s, tv), tv.port_type.as_deref(), tv.info_str("note")), ("hdmi", "mac|HDMI@1", Some("hdmi"), None));
+    let card = find(&s, "sdCard");
+    assert_eq!((port_kind(&s, card), card.category.as_str(), card.usage, card.eject.is_some()), ("mac|SD Card@1", "storage", Some(81), true));
+    let charger = find(&s, "charger");
+    assert_eq!((port_kind(&s, charger), charger.port_type.as_deref(), s.power.charger_seen_w, s.power.charger_port.as_deref()), ("mac|USB-C@1", Some("usb-c"), Some(94.0), Some("mac|USB-C@1")));
+    assert_eq!((charger.info_str("charge"), s.power.drain_w), (Some("full"), None));
+    assert_eq!(find(&s, "jackOut").connection, "jack");
+    assert!(s.advice.is_empty(), "{:?}", s.advice);
+}
+
+/// Mac mini : pas de batterie, prises à l'avant sans contrôleur USB‑C, et une prise USB‑A dont macOS ne dit pas le nom
+const MINI: &str = r#"
++-o Root  <class IORegistryEntry, id 0x1>
+  +-o Port-USB-C@4  <class IOPort, id 0x10>
+  | "PortDescription" = "Port-USB-C@4"
+  | "PortTypeDescription" = "USB-C"
+  | "PortNumber" = 4
+  | "ConnectionActive" = Yes
+  | "TransportsSupported" = ("USB2","USB3")
+  +-o AppleT8132USBXHCI  <class AppleT8132USBXHCI, id 0x20>
+  | "port-number" = <04000000>
+  | +-o usb-drd3-port-hs@04100000  <class AppleUSB20XHCITypeCPort, id 0x21>
+  |   "locationID" = 68157440
+  |   +-o USB Receiver@04100000  <class IOUSBHostDevice, id 0x22>
+  |     "idVendor" = 1133
+  |     "idProduct" = 50504
+  |     "USB Product Name" = "USB Receiver"
+  |     "UsbLinkSpeed" = 12000000
+  |     "locationID" = 68157440
+  |     +-o HID1  <class AppleUserHIDDevice, id 0x23>
+  |     | "DeviceUsagePairs" = ({"DeviceUsagePage"=1,"DeviceUsage"=2})
+  |     | "Transport" = "USB"
+  |     +-o HID2  <class AppleUserHIDDevice, id 0x24>
+  |       "DeviceUsagePairs" = ({"DeviceUsagePage"=1,"DeviceUsage"=6})
+  |       "Transport" = "USB"
+  +-o AppleUSBXHCIFL1100  <class AppleUSBXHCIFL1100, id 0x30>
+  | +-o PRT1@05100000  <class AppleUSB20XHCIPort, id 0x31>
+  | | "UsbConnector" = 3
+  | | "locationID" = 84934656
+  | | +-o USB2.0 Hub@05100000  <class IOUSBHostDevice, id 0x32>
+  | |   "idVendor" = 1507
+  | |   "idProduct" = 1552
+  | |   "bDeviceClass" = 9
+  | |   "USB Product Name" = "USB2.0 Hub"
+  | |   "UsbLinkSpeed" = 480000000
+  | |   "locationID" = 84934656
+  | |   +-o AppleUSB20HubPort@05110000  <class AppleUSB20HubPort, id 0x33>
+  | |     +-o Clé@05110000  <class IOUSBHostDevice, id 0x34>
+  | |       "idVendor" = 2385
+  | |       "idProduct" = 5734
+  | |       "USB Product Name" = "DataTraveler 3.0"
+  | |       "bcdUSB" = 528
+  | |       "UsbLinkSpeed" = 480000000
+  | |       "locationID" = 85000192
+  | |       +-o IOUSBHostInterface@0  <class IOUSBHostInterface, id 0x35>
+  | |         "bInterfaceClass" = 8
+  | +-o PRT5@05500000  <class AppleUSB30XHCIPort, id 0x36>
+  | | "UsbConnector" = 3
+  | | "locationID" = 89128960
+  | | +-o USB3.0 Hub@05500000  <class IOUSBHostDevice, id 0x37>
+  | |   "idVendor" = 1507
+  | |   "idProduct" = 1574
+  | |   "bDeviceClass" = 9
+  | |   "USB Product Name" = "USB3.0 Hub"
+  | |   "UsbLinkSpeed" = 5000000000
+  | |   "locationID" = 89128960
+  | +-o PRT2@05200000  <class AppleUSB20XHCIPort, id 0x38>
+  |   "UsbConnector" = 255
+  |   "locationID" = 85983232
+  |   +-o Interne@05200000  <class IOUSBHostDevice, id 0x39>
+  |     "idVendor" = 1452
+  |     "idProduct" = 33000
+  |     "USB Product Name" = "Composant interne"
+  |     "locationID" = 85983232
+  +-o en0  <class IOEthernetInterface, id 0x40>
+    "BSD Name" = "en0"
+    "IOBuiltin" = Yes
+"#;
+
+#[test]
+fn mac_de_bureau() {
+    let r = Reading {
+        registry: photograph(MINI),
+        shown: vec![Shown { vendor: 1, product: 2, width_mm: 0.0, ..screen(1, 2, 0, 1920, 1080) }],
+        links: vec![Link { name: "en0".into(), label: "Ethernet".into(), mbps: 1000.0, ..Default::default() }],
+        computer: Computer { model: "Mac mini (2024)".into(), ..Default::default() },
+        ..Default::default()
+    };
+    let s = collect(&r);
+    assert_eq!((s.power.on_ac, s.power.has_battery, s.power.laptop), (true, false, Some(false)));
+    assert_eq!(find(&s, "mains").category, "power");
+    let mouse = find(&s, "USB Receiver");
+    assert_eq!((mouse.category.as_str(), port_kind(&s, mouse)), ("mouse", "mac|USB-C@4"), "souris qui sait aussi taper");
+    assert_eq!(s.keyboards.len(), 1, "un récepteur qui sait taper est annoncé comme clavier la première fois");
+    // Un hub USB 3 occupe deux voies d'une seule prise USB‑A
+    let ports: Vec<(&str, bool)> = s.ports.iter().map(|p| (p.kind.as_str(), p.usb3)).collect();
+    assert_eq!(ports, [("usb-c", true), ("usb-a", true)]);
+    let key = find(&s, "DataTraveler 3.0");
+    assert_eq!((key.capable_mbps, s.advice.first().map(|a| a.cause.as_deref())), (Some(5000.0), Some(Some("hub"))), "clé USB 3 ralentie");
+    assert!(!s.devices.iter().any(|d| d.name == "Composant interne"));
+    assert_eq!(find(&s, "Ethernet").port_type.as_deref(), Some("ethernet"));
+    assert_eq!(find(&s, "virtualDisplay").connection, "wireless-display", "écran inconnu du registre : AirPlay ou Sidecar");
+}
+
+/// MacBook Pro Intel : clavier, webcam et capteurs passent par un contrôleur USB qui n'existe pas vraiment (puce T2)
+const INTEL: &str = r#"
++-o Root  <class IORegistryEntry, id 0x1>
+  +-o AppleUSBVHCIBCE  <class AppleUSBVHCIBCE, id 0x10>
+  | +-o AppleUSBVHCIBCEPort@80100000  <class AppleUSB20XHCIPort, id 0x11>
+  |   "locationID" = 2148532224
+  |   +-o Apple Internal Keyboard  <class IOUSBHostDevice, id 0x12>
+  |     "idVendor" = 1452
+  |     "idProduct" = 832
+  |     "USB Product Name" = "Apple Internal Keyboard / Trackpad"
+  |     "locationID" = 2148532224
+  |     +-o HID  <class AppleUserHIDDevice, id 0x13>
+  |       "PrimaryUsagePage" = 1
+  |       "PrimaryUsage" = 6
+  |       "Transport" = "USB"
+  +-o AppleUSBXHCITR  <class AppleUSBXHCITR, id 0x20>
+  | +-o HS01@14100000  <class AppleUSB20XHCIPort, id 0x21>
+  |   "UsbConnector" = 9
+  |   "locationID" = 336592896
+  |   +-o iPhone@14100000  <class IOUSBHostDevice, id 0x22>
+  |     "idVendor" = 1452
+  |     "idProduct" = 4776
+  |     "USB Product Name" = "iPhone"
+  |     "USBSpeed" = 3
+  |     "locationID" = 336592896
+  |     +-o en8  <class IOEthernetInterface, id 0x23>
+  |       "BSD Name" = "en8"
+  +-o AMDFramebuffer  <class AMDFramebuffer, id 0x30>
+  | "connector-type" = <00040000>
+  | +-o display0  <class IODisplayConnect, id 0x31>
+  |   +-o AppleDisplay-10ac-419b  <class AppleDisplay, id 0x32>
+  |     "DisplayVendorID" = 4268
+  |     "DisplayProductID" = 16795
+  |     "IODisplayPrefsKey" = "IOService:/AppleACPIPlatformExpert/PCI0@0/PEG0@1/GFX0@0/AMDFramebuffer@1-10ac-419b"
+  |     "IODisplayEDID" = <00ffffffffffff0010ac9b414c4d35300721000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000fc0044454c4c20553237323351450a0000000000000000000000000000000000000000000000000000000000000000000000000000>
+  +-o AppleSmartBattery  <class AppleSmartBattery, id 0x40>
+    "BatteryInstalled" = Yes
+    "ExternalConnected" = No
+    "CurrentCapacity" = 4200
+    "MaxCapacity" = 7600
+    "DesignCapacity" = 8790
+    "CycleCount" = 512
+    "Voltage" = 11400
+    "Amperage" = -1500
+    "AvgTimeToEmpty" = 168
+"#;
+
+#[test]
+fn mac_intel() {
+    let r = Reading {
+        registry: photograph(INTEL),
+        shown: vec![own_screen(), screen(4268, 16795, 0x30354D4C, 3840, 2160)],
+        links: vec![Link { name: "en8".into(), label: "iPhone USB".into(), ..Default::default() }],
+        computer: Computer { model: "MacBook Pro (16,1)".into(), ..Default::default() },
+        ..Default::default()
+    };
+    let s = collect(&r);
+    assert!(!s.devices.iter().any(|d| d.name.contains("Internal")) && s.keyboards.is_empty(), "clavier du Mac");
+    let screen = find(&s, "DELL U2723QE");
+    assert_eq!((screen.connection.as_str(), screen.vendor.as_deref(), screen.port_type.as_deref(), screen.info_str("note")), ("dp", Some("DEL"), Some("usb-c"), Some("usbc-which")), "un Mac Intel ne dit pas la prise");
+    assert!(screen.output.is_some(), "l'utilisateur peut l'indiquer");
+    assert_eq!((find(&s, "usbTether").connection.as_str(), s.ports.len(), s.ports[0].kind.as_str()), ("usb-tether", 1, "usb-c"));
+    let p = &s.power;
+    assert_eq!((p.battery_percent, p.draw_w, p.remaining_minutes, p.health_percent, p.capacity_wh), (Some(55), Some(17.1), Some(168), Some(86), Some(87.1)));
+}
+
+/// Station Thunderbolt : son nom, sa prise, et ce qui y est branché par son propre contrôleur USB
+const DOCK: &str = r#"
++-o Root  <class IORegistryEntry, id 0x1>
+  +-o Port-USB-C@2  <class AppleHPMInterfaceType10, id 0x10>
+  | "PortDescription" = "Port-USB-C@2"
+  | "PortTypeDescription" = "USB-C"
+  | "PortNumber" = 2
+  | "ConnectionActive" = Yes
+  | "TransportsSupported" = ("CC","USB2","USB3","CIO","DisplayPort")
+  | "TransportsActive" = ("CC","CIO")
+  +-o IOThunderboltSwitchType7  <class IOThunderboltSwitchType5, id 0x20>
+  | "Depth" = 0
+  | "Route String" = 0
+  | "Device Vendor Name" = "Apple Inc."
+  | +-o Port@1  <class IOThunderboltPort, id 0x21>
+  |   "Socket ID" = "2"
+  |   +-o IOThunderboltSwitchType3  <class IOThunderboltSwitchType5, id 0x22>
+  |     "Depth" = 1
+  |     "Route String" = 1
+  |     "Device Vendor Name" = "CalDigit, Inc."
+  |     "Device Model Name" = "TS4"
+  +-o pcie  <class IOPCIDevice, id 0x30>
+    "IOPCITunnelled" = Yes
+    +-o AppleUSBXHCIFL1100  <class AppleUSBXHCIFL1100, id 0x31>
+      +-o PRT1@42100000  <class AppleUSB20XHCIPort, id 0x32>
+        "locationID" = 1108344832
+        +-o Casque@42100000  <class IOUSBHostDevice, id 0x33>
+          "idVendor" = 1118
+          "idProduct" = 7
+          "USB Product Name" = "Casque USB"
+          "UsbLinkSpeed" = 12000000
+          "locationID" = 1108344832
+          +-o IOUSBHostInterface@0  <class IOUSBHostInterface, id 0x34>
+            "bInterfaceClass" = 1
+"#;
+
+#[test]
+fn station_thunderbolt() {
+    let s = collect(&Reading { registry: photograph(DOCK), ..Default::default() });
+    let dock = find(&s, "TS4");
+    assert_eq!((dock.category.as_str(), dock.vendor.as_deref(), port_kind(&s, dock)), ("dock", Some("CalDigit, Inc."), "mac|USB-C@2"));
+    let headset = find(&s, "Casque USB");
+    assert_eq!((headset.category.as_str(), headset.dock.as_deref(), headset.port_ref.as_deref()), ("audio", Some(dock.id.as_str()), None));
+    assert_eq!(s.devices.iter().filter(|d| d.category == "dock").count(), 1);
+}
+
+/// Un Mac qui ne dit rien, ou n'importe quoi : aucun arrêt
+#[test]
+fn releves_vides_ou_abimes() {
+    let s = collect(&Reading::default());
+    assert!(s.power.on_ac && s.ports.is_empty() && s.devices.len() == 1);
+    for text in [AIR, PRO, MINI, INTEL, DOCK] {
+        // Chaque valeur remplacée tour à tour par une autre, inattendue
+        for bad in ["-1", "99999999999999999", "\"\"", "()", "{}", "<>", "No"] {
+            let broken: String = text.lines().map(|l| match l.split_once("\" = ") { Some((k, _)) => format!("{k}\" = {bad}\n"), None => format!("{l}\n") }).collect();
+            collect(&Reading { registry: photograph(&broken), ..air() });
+        }
+    }
+}
+
 #[test]
 fn noms_des_modeles() {
     assert_eq!(["MacBookPro16,1", "Macmini9,1", "iMac20,2", "Mac14,2", "VirtualMac2,1"].map(model_name), ["MacBook Pro (16,1)", "Mac mini (9,1)", "iMac (20,2)", "Mac (14,2)", "VirtualMac (2,1)"]);
+}
+
+/// Pour voir l'interface avec ce faux Mac : FAUX_MAC=/chemin/mac.json cargo test -p rustports-core --lib ecrire_un_faux_mac -- --ignored
+#[test]
+#[ignore = "écrit un fichier"]
+fn ecrire_un_faux_mac() {
+    std::fs::write(std::env::var("FAUX_MAC").unwrap(), serde_json::to_string(&collect(&air())).unwrap()).unwrap();
 }

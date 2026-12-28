@@ -81,7 +81,7 @@ fn run(callback: &'static Callback) {
         let store = SCDynamicStoreCreate(std::ptr::null(), Owned::text("RustPorts").get(), on_network, &StoreContext { version: 0, info: context, retain: std::ptr::null(), release: std::ptr::null(), describe: std::ptr::null() });
         if !store.is_null() {
             let pattern = Owned::text("State:/Network/Interface/[^/]+/(Link|AirPort)");
-            let list = CFArrayCreate(std::ptr::null(), &pattern.get(), 1, &kCFTypeArrayCallBacks as *const _ as *const c_void);
+            let list = CFArrayCreate(std::ptr::null(), &pattern.get(), 1, &kCFTypeArrayCallBacks);
             SCDynamicStoreSetNotificationKeys(store, std::ptr::null(), list);
             add(SCDynamicStoreCreateRunLoopSource(std::ptr::null(), store, 0));
         }

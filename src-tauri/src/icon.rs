@@ -64,11 +64,22 @@ pub fn load(app: &AppHandle) {
     *CURRENT.lock().unwrap() = saved;
 }
 
-pub fn tray_icon(app: &AppHandle) -> Image<'static> {
-    CURRENT.lock().unwrap().as_ref().and_then(|p| image(&p.s32)).unwrap_or_else(|| default_tray(app))
+/// Image près de l'horloge, et si le Mac peut la teinter lui-même (dessin d'une seule couleur, comme ses propres icônes)
+pub fn tray_icon() -> (Image<'static>, bool) {
+    match CURRENT.lock().unwrap().as_ref().and_then(|p| image(&p.s32)) {
+        Some(chosen) => (chosen, false),
+        None => (Image::from_bytes(DEFAULT_TRAY).expect("icône de la zone de notification").to_owned(), cfg!(target_os = "macos")),
+    }
 }
-pub fn default_tray(_app: &AppHandle) -> Image<'static> {
-    Image::from_bytes(include_bytes!("../icons/tray.png")).expect("icône de la zone de notification").to_owned()
+#[cfg(target_os = "macos")]
+const DEFAULT_TRAY: &[u8] = include_bytes!("../icons/tray-mac.png");
+#[cfg(not(target_os = "macos"))]
+const DEFAULT_TRAY: &[u8] = include_bytes!("../icons/tray.png");
+/// Logo choisi, dans le Dock du Mac
+#[cfg(target_os = "macos")]
+pub fn show_in_dock() {
+    let png = CURRENT.lock().unwrap().as_ref().and_then(|p| base64(p.s256.strip_prefix(PREFIX)?));
+    crate::os::set_dock_icon(png.as_deref());
 }
 pub fn window_icon(_app: &AppHandle) -> Option<Image<'static>> {
     CURRENT.lock().unwrap().as_ref().and_then(|p| image(&p.s256))
@@ -93,6 +104,8 @@ pub fn set(app: &AppHandle, pngs: Option<Pngs>) -> Result<(), String> {
         }
     }
     crate::tray::refresh_icon(app);
+    #[cfg(target_os = "macos")]
+    let _ = app.run_on_main_thread(show_in_dock);
     if let Some(w) = crate::window::get(app) {
         let icon = window_icon(app).or_else(|| app.default_window_icon().map(|i| i.clone().to_owned()));
         if let Some(i) = icon {

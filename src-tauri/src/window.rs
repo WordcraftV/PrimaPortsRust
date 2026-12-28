@@ -53,6 +53,8 @@ pub struct State {
     visible: AtomicBool,
     /// Réduite dans la barre des tâches : l'interface arrête ses relevés, comme si elle était cachée
     minimized: AtomicBool,
+    /// En plein écran, un Mac masque les boutons de la fenêtre : l'interface n'a plus à leur laisser de place
+    fullscreen: AtomicBool,
     told_about_tray: AtomicBool,
 }
 
@@ -80,6 +82,7 @@ impl State {
             generation: AtomicU64::new(0),
             visible: AtomicBool::new(false),
             minimized: AtomicBool::new(false),
+            fullscreen: AtomicBool::new(false),
             told_about_tray: AtomicBool::new(false),
         }
     }
@@ -101,6 +104,17 @@ impl State {
     }
     pub fn zoom(&self) -> f64 {
         self.layout.lock().unwrap().zoom.unwrap_or(1.0)
+    }
+}
+
+/// Sur Mac, RustPorts n'est dans le Dock que pendant que sa fenêtre est ouverte
+fn in_dock(_app: &AppHandle, _on: bool) {
+    #[cfg(target_os = "macos")]
+    {
+        os::in_dock(_app, _on);
+        if _on {
+            crate::icon::show_in_dock(); // macOS remet l'icône d'origine à chaque retour dans le Dock
+        }
     }
 }
 
@@ -128,6 +142,13 @@ fn note_minimized(app: &AppHandle, w: &WebviewWindow) {
         }
     }
 }
+fn note_fullscreen(app: &AppHandle, w: &WebviewWindow) {
+    let Some(s) = state(app) else { return };
+    let now = w.is_fullscreen().unwrap_or(false);
+    if s.window.fullscreen.swap(now, Ordering::SeqCst) != now {
+        let _ = app.emit("fullscreen", now);
+    }
+}
 /// La fenêtre est sous les yeux de l'utilisateur (visible et au premier plan)
 pub fn foreground(app: &AppHandle) -> bool {
     visible(app) && get(app).and_then(|w| w.is_focused().ok()).unwrap_or(false)
@@ -137,6 +158,7 @@ pub fn foreground(app: &AppHandle) -> bool {
 pub fn show(app: &AppHandle) {
     let Some(s) = state(app) else { return };
     s.window.generation.fetch_add(1, Ordering::SeqCst);
+    in_dock(app, true);
     match get(app) {
         Some(w) => {
             let _ = w.unminimize();
@@ -165,6 +187,7 @@ pub fn hide(app: &AppHandle) {
     save_bounds(app, &w, true);
     let _ = w.hide();
     s.window.visible.store(false, Ordering::SeqCst);
+    in_dock(app, false);
     if !s.window.told_about_tray.swap(true, Ordering::SeqCst) {
         let t = s.text.lock().unwrap();
         // Bureau sans icônes près de l'horloge : la fenêtre se rouvre depuis le menu des applications
@@ -254,7 +277,6 @@ fn create(app: &AppHandle, attempt: u32) {
         .title(rustports_core::PRODUCT)
         .inner_size(w, h)
         .min_inner_size(420.0, 480.0)
-        .decorations(false)
         .visible(false)
         .additional_browser_args(WEB_OPTIONS)
         .initialization_script(format!("window.rustportsBoot={boot}"))
@@ -262,6 +284,15 @@ fn create(app: &AppHandle, attempt: u32) {
         .disable_drag_drop_handler()
         // L'interface ne quitte jamais ses propres pages (un lien ou un fichier glissé n'est pas ouvert)
         .on_navigation(|url| url.host_str() == Some("tauri.localhost") || (url.scheme() == "tauri" && url.host_str() == Some("localhost")));
+    // Barre de titre dessinée par l'interface. Sur Mac, elle garde les trois boutons du système, posés dessus
+    #[cfg(not(target_os = "macos"))]
+    {
+        b = b.decorations(false);
+    }
+    #[cfg(target_os = "macos")]
+    {
+        b = b.title_bar_style(tauri::TitleBarStyle::Overlay).hidden_title(true).traffic_light_position(LogicalPosition::new(18.0, 26.0)).accept_first_mouse(true);
+    }
     if let Some(c) = color(&bg) {
         b = b.background_color(c);
     }
@@ -297,6 +328,7 @@ fn create(app: &AppHandle, attempt: u32) {
         WindowEvent::Moved(_) | WindowEvent::Resized(_) => {
             if let Some(w) = get(&handle) {
                 note_minimized(&handle, &w);
+                note_fullscreen(&handle, &w);
                 save_bounds(&handle, &w, false);
             }
         }
@@ -345,10 +377,11 @@ fn save_bounds(app: &AppHandle, w: &WebviewWindow, now: bool) {
     let Some(s) = state(app) else { return };
     let maximized = w.is_maximized().unwrap_or(false);
     let minimized = w.is_minimized().unwrap_or(false);
+    let fullscreen = cfg!(target_os = "macos") && w.is_fullscreen().unwrap_or(false);
     {
         let mut l = s.window.layout.lock().unwrap();
         l.maximized = maximized;
-        if !maximized && !minimized {
+        if !maximized && !minimized && !fullscreen {
             let f = w.scale_factor().unwrap_or(1.0);
             if let (Ok(p), Ok(sz)) = (w.outer_position(), w.inner_size()) {
                 let at = |v: i32| os::knows_window_position().then(|| (v as f64 / f).round());

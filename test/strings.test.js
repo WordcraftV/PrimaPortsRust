@@ -13,13 +13,13 @@ test('textes Rust identiques à ui/i18n.js', () => {
   assert.ok(rows.length >= 25, `${rows.length} textes trouvés`);
   for (const [, key, f, e] of rows) {
     const [base, os = 'windows'] = key.split('@');
-    const named = s => JSON.parse(s).replaceAll('{product}', I18N.product).replaceAll('{os}', os === 'linux' ? 'Linux' : 'Windows');
+    const named = s => JSON.parse(s).replaceAll('{product}', I18N.product).replaceAll('{os}', { linux: 'Linux', macos: 'macOS' }[os] || 'Windows').replace(os === 'macos' ? /\bPC\b/g : /$^/, 'Mac');
     assert.equal(named(f), I18N.create('fr', os).t(base), `fr : ${key}`);
     assert.equal(named(e), I18N.create('en', os).t(base), `en : ${key}`);
   }
-  // Un texte propre à Linux dans l'interface l'est aussi dans le menu et les notifications
+  // Un texte propre à Linux ou au Mac dans l'interface l'est aussi dans le menu et les notifications
   const rust = new Set(rows.map(r => r[1]));
-  for (const key of I18N.keys('fr').filter(k => k.endsWith('@linux') && rust.has(k.split('@')[0]))) assert.ok(rust.has(key), `${key} manque dans text.rs`);
+  for (const key of I18N.keys('fr').filter(k => /@(linux|macos)$/.test(k) && rust.has(k.split('@')[0]))) assert.ok(rust.has(key), `${key} manque dans text.rs`);
 });
 
 test('aucun texte ne parle de Windows sous Linux', () => {
@@ -28,6 +28,19 @@ test('aucun texte ne parle de Windows sous Linux', () => {
     assert.deepEqual(I18N.keys(lang).filter(k => /Windows/.test(String(L.t(k)))), [], lang);
     for (const k of I18N.keys(lang).filter(k => k.endsWith('@linux'))) assert.ok(I18N.keys(lang).includes(k.split('@')[0]), `${k} : texte de base absent`);
   }
+});
+
+test('sur Mac, aucun texte ne parle de Windows ni de PC', () => {
+  for (const lang of I18N.languages) {
+    const L = I18N.create(lang, 'macos');
+    // Textes qui n'y sont jamais affichés : dossier et ancienne version de Windows, bureaux Linux sans icône, boutons dessinés
+    const elsewhere = ['start.former', 'win.close', 'notif.stillRunningNoTray', 'set.shortcut.none'];
+    const wrong = I18N.keys(lang).filter(k => !k.includes('@') && !elsewhere.includes(k) && /Windows|\bPC\b|horloge|zone de notification|barre des tâches|notification area|taskbar|system tray|next to the clock|Paramètres →/.test(String(L.t(k))));
+    assert.deepEqual(wrong, [], lang);
+    for (const k of I18N.keys(lang).filter(k => k.endsWith('@macos'))) assert.ok(I18N.keys(lang).includes(k.split('@')[0]), `${k} : texte de base absent`);
+  }
+  assert.equal(I18N.create('fr', 'macos').portLabel({ type: 'usb-c', n: 1, place: 'left-back' }), 'USB‑C à gauche, vers l’écran');
+  assert.equal(I18N.create('fr', 'macos').portLabel({ type: 'usb-c', n: 2, place: 'inconnu' }), 'USB‑C n°2');
 });
 
 test('le nom de l’application est le même partout', () => {

@@ -1,9 +1,11 @@
 //! Réglages propres à Windows : fichiers système, démarrage, notifications, données reprises des versions précédentes.
 use rustports_core::text::{Lang, Text};
 use rustports_core::win::{wide, Key};
-use rustports_core::{engine, PRODUCT};
+use rustports_core::{engine, log, PRODUCT};
 use std::path::PathBuf;
 use std::time::Duration;
+use tauri::AppHandle;
+use tauri_plugin_notification::NotificationExt;
 use windows_sys::Win32::Foundation::{CloseHandle, ERROR_SUCCESS};
 use windows_sys::Win32::Globalization::GetUserDefaultLocaleName;
 use windows_sys::Win32::System::LibraryLoader::{SetDefaultDllDirectories, LOAD_LIBRARY_SEARCH_SYSTEM32, LOAD_LIBRARY_SEARCH_USER_DIRS};
@@ -82,7 +84,7 @@ fn confirm(text: &str) -> bool {
 /// Version portable : aucun raccourci du menu Démarrer ne déclare RustPorts, et Windows ignore alors ses
 /// notifications. Le nom de l'application est déclaré pour l'utilisateur, comme le prévoit Windows pour les
 /// programmes sans installation. Version installée (désinstalleur à côté du programme) : rien à faire.
-pub fn register_notifications(id: &str) {
+pub fn register_notifications(_: &AppHandle, id: &str) {
     let installed = std::env::current_exe().ok().and_then(|e| Some(e.parent()?.join("uninstall.exe").exists())).unwrap_or(true);
     let path = format!(r"Software\Classes\AppUserModelId\{id}");
     if installed || Key::open(HKEY_CURRENT_USER, &path).and_then(|k| k.string("DisplayName")).is_some() {
@@ -161,8 +163,10 @@ pub fn forget_adopted_history() {
 }
 
 /// Windows ne lit aucune balise dans le texte d'une notification
-pub fn notification_body(text: &str) -> String {
-    text.into()
+pub fn notify(app: &AppHandle, title: &str, body: &str) {
+    if let Err(e) = app.notification().builder().title(title).body(body).show() {
+        log::write(&format!("notification refusée : {e}"));
+    }
 }
 
 /// Windows affiche toujours l'icône près de l'horloge, au pire dans la petite flèche
