@@ -784,6 +784,9 @@ fn prises_avant_du_mac_mini() {
     let s = read(FRONT);
     assert_eq!(s.ports.iter().map(|p| p.id.as_str()).collect::<Vec<_>>(), ["mac|USB-C@1", "mac|USB-C@5", "mac|USB-C@6"], "ni le hub interne, ni une prise en double");
     assert_eq!((port_kind(&s, find(&s, "Micro")), port_kind(&s, find(&s, "Webcam"))), ("mac|USB-C@5", "mac|USB-C@6"), "la webcam passe par un hub branché devant");
+    let via = |name: &str| find(&s, name).info_str("via").map(String::from);
+    assert_eq!((via("Micro"), via("Webcam").as_deref()), (None, Some("Hub du bureau")), "le hub interne ne regarde que le Mac");
+    assert_eq!(s.port("mac|USB-C@6").and_then(|p| p.link.as_ref()).map(|l| (l.hub, l.name.as_deref())), Some((true, Some("Hub du bureau"))), "ce qui est branché sur la prise avant");
     // Un seul appareil, une seule prise occupée : c'est elle, quelle que soit la sortie du hub
     let one = FRONT[..FRONT.find("    |   +-o AppleUSB20HubPort@02120000").unwrap()].replace("\"PortNumber\" = 6\n", "\"PortNumber\" = 6\n  | \"ConnectionActive\" = Yes\n");
     let s = read(&one);
@@ -906,11 +909,18 @@ fn station_thunderbolt() {
 fn releves_vides_ou_abimes() {
     let s = collect(&Reading::default());
     assert!(s.power.on_ac && s.ports.is_empty() && s.devices.len() == 1);
-    for text in [AIR, PRO, MINI, INTEL, DOCK] {
-        // Chaque valeur remplacée tour à tour par une autre, inattendue
+    for text in [AIR, PRO, MINI, FRONT, PAIR, INTEL, DOCK] {
+        let lines: Vec<&str> = text.lines().collect();
+        // Toutes les valeurs remplacées par une autre, inattendue ; puis une seule à la fois, le reste gardant son sens
         for bad in ["-1", "99999999999999999", "\"\"", "()", "{}", "<>", "No"] {
-            let broken: String = text.lines().map(|l| match l.split_once("\" = ") { Some((k, _)) => format!("{k}\" = {bad}\n"), None => format!("{l}\n") }).collect();
-            collect(&Reading { registry: photograph(&broken), ..air() });
+            let each = if matches!(bad, "()" | "<>" | "No") { 0 } else { lines.len() };
+            for only in std::iter::once(None).chain((0..each).map(Some)) {
+                if only.is_some_and(|i| !lines[i].contains("\" = ")) {
+                    continue;
+                }
+                let broken: String = lines.iter().enumerate().map(|(i, l)| match l.split_once("\" = ") { Some((k, _)) if only.is_none_or(|o| o == i) => format!("{k}\" = {bad}\n"), _ => format!("{l}\n") }).collect();
+                collect(&Reading { registry: photograph(&broken), ..air() });
+            }
         }
     }
 }

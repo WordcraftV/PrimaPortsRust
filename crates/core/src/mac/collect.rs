@@ -95,7 +95,7 @@ impl Collector {
             let far = lane.is_some_and(|l| l.external);
             let dock = if far { routers.iter().find(|x| x.depth == 1).map(&dock_id) } else { None };
             let port = lane.and_then(|l| lane_port.get(&l.id)).or_else(|| chain.iter().find_map(|x| inner_port.get(&x.id)));
-            Place { port: if far { None } else { port.copied() }, hubs: chain[1..].iter().map(|h| h.product.clone().unwrap_or_else(|| "USB Hub".into())).collect(), dock }
+            Place { port: if far { None } else { port.copied() }, hubs: chain[1..].iter().filter(|h| !usb.is_inner_hub(h)).map(|h| h.product.clone().unwrap_or_else(|| "USB Hub".into())).collect(), dock }
         };
         // Ajoute à un appareil sa prise, sa vitesse et sa puissance déclarée
         let set_usb_info = |d: &mut Device, u: &Usb, ports: &mut Vec<Port>| {
@@ -340,7 +340,8 @@ impl Collector {
 
         // ------------------------------------------------------------ ce qui est branché directement sur chaque prise
         for (pi, p) in ports.iter_mut().enumerate() {
-            let mut top: Vec<&Usb> = usb.devices.iter().filter(|d| d.parent.is_none() && d.lane.is_some_and(|l| lane_port.get(&l) == Some(&pi))).collect();
+            let here = |d: &Usb| inner_port.get(&d.id) == Some(&pi) || d.parent.is_none() && d.lane.is_some_and(|l| lane_port.get(&l) == Some(&pi));
+            let mut top: Vec<&Usb> = usb.devices.iter().filter(|d| here(d)).collect();
             top.sort_by_key(|d| (d.speed < 5000.0, d.location)); // voie USB 3 d'abord
             p.link = link(&usb, &top);
         }
