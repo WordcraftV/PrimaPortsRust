@@ -171,6 +171,7 @@ Before sharing an export on a forum, tick **Anonymous exports** in the **…** m
 - With a USB‑C to HDMI adapter, the system often reports "DisplayPort".
 - **Apple silicon Macs**: macOS gives the exact port of each device and, on laptops, its side. It also gives the charger's wattage and the Mac's consumption, even on AC power. Apple does not document this information: a macOS update may change it.
 - **Intel Macs**: macOS does not name the ports there. RustPorts shows the occupied ones, without saying where they are or which one carries the picture of a USB‑C display (you can set it in its details).
+- **Front USB‑C ports of a Mac mini or Mac Studio**: a hub inside the Mac serves them, and macOS does not say which one is which. When both are in use, RustPorts may swap them.
 - **Bluetooth on a Mac**: connected keyboards, mice, controllers, headsets and speakers, without asking you anything. Other devices (phone, watch) and the battery of AirPods would require a permission: they are not shown.
 - **Power of USB devices on a Mac**: macOS does not always give what a device requests; nothing is shown then.
 - **Linux and port shapes**: the kernel only tells a USB‑C port from a USB‑A one if the PC has a USB‑C controller that says so, as most recent laptops do. Otherwise RustPorts just writes "USB 3" or "USB 2.0". If the manufacturer did not describe the PC's ports, only occupied ones appear.

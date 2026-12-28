@@ -173,6 +173,7 @@ Avant de partager un export sur un forum, cochez **Exports anonymes** dans le me
 - Avec un adaptateur USB‑C vers HDMI, le système indique souvent « DisplayPort ».
 - **Mac à puce Apple** : macOS donne la prise exacte de chaque appareil et, sur les portables, son côté. Il donne aussi la puissance du chargeur et la consommation du Mac, même sur secteur. Ces informations ne sont pas documentées par Apple : une mise à jour de macOS peut les changer.
 - **Mac Intel** : macOS n'y nomme pas les prises. RustPorts montre celles qui sont occupées, sans dire où elles sont ni par laquelle passe l'image d'un écran USB‑C (vous pouvez l'indiquer dans sa fiche).
+- **Prises USB‑C avant d'un Mac mini ou d'un Mac Studio** : un hub monté dans le Mac les dessert, et macOS ne dit pas laquelle est laquelle. Quand les deux sont occupées, RustPorts peut les intervertir.
 - **Bluetooth sur Mac** : claviers, souris, manettes, casques et enceintes connectés, sans rien vous demander. Les autres appareils (téléphone, montre) et la batterie des AirPods demanderaient une autorisation : ils n'apparaissent pas.
 - **Puissance des appareils USB sur Mac** : macOS ne donne pas toujours ce qu'un appareil demande ; rien n'est alors affiché.
 - **Linux et la forme des prises** : le noyau ne distingue une prise USB‑C d'une USB‑A que si le PC a un contrôleur USB‑C qui le lui dit, comme la plupart des portables récents. Sinon, RustPorts écrit seulement « USB 3 » ou « USB 2.0 ». Si le fabricant n'a pas décrit les prises du PC, seules celles qui sont occupées apparaissent.
