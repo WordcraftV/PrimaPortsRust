@@ -175,8 +175,11 @@ impl Topology {
                 });
             }
         }
-        // Clavier, souris, manette : macOS les décrit par leurs usages, dans l'ordre de leurs fonctions
-        for n in r.all(HID) {
+        // Clavier, souris, manette : macOS les décrit par leurs usages, une description par fonction de l'appareil
+        let function = |n: &Node| r.owner(n, &|id| r.all(INTERFACE).any(|i| i.id == id)).and_then(|id| r.all(INTERFACE).find(|i| i.id == id)?.props.int("bInterfaceNumber"));
+        let mut inputs: Vec<&Node> = r.all(HID).collect();
+        inputs.sort_by_key(|n| function(n));
+        for n in inputs {
             if let Some(d) = r.owner(n, &is_device).and_then(|id| t.devices.iter_mut().find(|d| d.id == id)) {
                 d.inputs.extend(usages(n));
             }

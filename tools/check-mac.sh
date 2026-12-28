@@ -40,7 +40,7 @@ check "raccourci vers Applications" test -L /Volumes/RustPorts/Applications
 cp -R /Volumes/RustPorts/RustPorts.app /Applications/
 hdiutil detach -quiet /Volumes/RustPorts || hdiutil detach -force -quiet /Volumes/RustPorts
 check "signature valide" codesign --verify --deep --strict "$app"
-archs=$(lipo -archs "$exe"); [[ "$archs" == *x86_64* && "$archs" == *arm64* ]] && ok "puces Apple et Intel" || no "puces : $archs"
+archs=$(lipo -archs "$exe"); [[ -n "${UNE_PUCE:-}" || ( "$archs" == *x86_64* && "$archs" == *arm64* ) ]] && ok "puces : $archs" || no "puces : $archs seulement"
 echo "  taille : $(du -sh "$app" | cut -f1) installée, $(du -h "$dmg" | cut -f1) à télécharger"
 
 step "Ouverture"

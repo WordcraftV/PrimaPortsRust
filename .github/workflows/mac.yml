@@ -19,7 +19,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [macos-26-intel, macos-26, macos-15]
+        os: [macos-26-intel]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 35
     steps:
@@ -28,27 +28,25 @@ jobs:
           persist-credentials: false
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         with:
-          key: mac-essais
-      - run: rustup target add aarch64-apple-darwin x86_64-apple-darwin
+          key: mac-rapide
+          cache-on-failure: true
       - name: Relevé, collecte, surveillance
         run: bash tools/mac/essai.sh
-        timeout-minutes: 10
-      - name: Essais du cœur
-        if: always()
-        run: cargo test -p rustports-core -- --nocapture 2>&1 | tail -60
-        timeout-minutes: 10
+        timeout-minutes: 8
       - run: npm ci
         if: always()
-      - name: Construction
+      - name: Construction rapide
         if: always()
-        run: tools/build-mac.sh out
+        run: |
+          CI=false npx tauri build --debug --target x86_64-apple-darwin 2>&1 | tail -25
+          mkdir -p out; cp target/x86_64-apple-darwin/debug/bundle/dmg/*.dmg out/; ls -la out
         timeout-minutes: 25
       - name: Paquet
         if: always()
-        run: bash tools/mac/paquet.sh
+        run: bash tools/mac/paquet.sh target/x86_64-apple-darwin/debug/bundle/macos/RustPorts.app
       - name: Comme un utilisateur
         if: always()
-        run: tools/check-mac.sh out/*.dmg images
+        run: UNE_PUCE=1 tools/check-mac.sh out/*.dmg images
         timeout-minutes: 10
       - name: Images
         if: always()

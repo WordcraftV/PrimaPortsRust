@@ -252,6 +252,7 @@ jobs:
   mac:
     name: Tests et image disque (Mac)
     # GitHub manque souvent de Mac à puce Apple. Construit sur un Mac Intel, le fichier marche sur les deux
+    needs: test   # les Mac sont rares et lents : pas la peine si les essais échouent déjà ailleurs
     runs-on: macos-26-intel
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
@@ -262,6 +263,8 @@ jobs:
           node-version: 22
           cache: npm
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+        with:
+          cache-on-failure: true   # ce Mac est lent : ce qui est compilé n'est pas à refaire
       - run: rustup target add aarch64-apple-darwin x86_64-apple-darwin
       - run: npm ci
       - run: npm test
