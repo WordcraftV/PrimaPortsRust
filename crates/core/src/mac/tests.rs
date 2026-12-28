@@ -726,6 +726,70 @@ const INTEL: &str = r#"
     "AvgTimeToEmpty" = 168
 "#;
 
+/// Mac mini M4 : ses deux prises USB‑C avant passent par un hub monté dans le Mac (0x02100000), dont elles sont les sorties 1 et 2
+const FRONT: &str = r#"
++-o Root  <class IORegistryEntry, id 0x1>
+  +-o Port-USB-C@1  <class AppleHPMInterfaceType10, id 0x10>
+  | "PortDescription" = "Port-USB-C@1"
+  | "PortTypeDescription" = "USB-C"
+  | "PortNumber" = 1
+  | "TransportsSupported" = ("CC","USB2","USB3","CIO","DisplayPort")
+  +-o Port-USB-C@5  <class IOPort, id 0x11>
+  | "PortDescription" = "Port-USB-C@5"
+  | "PortTypeDescription" = "USB-C"
+  | "PortNumber" = 5
+  | "TransportsSupported" = ("USB2","USB3")
+  +-o Port-USB-C@6  <class IOPort, id 0x12>
+  | "PortDescription" = "Port-USB-C@6"
+  | "PortTypeDescription" = "USB-C"
+  | "PortNumber" = 6
+  | "TransportsSupported" = ("USB2","USB3")
+  +-o AppleT8132USBXHCI  <class AppleT8132USBXHCI, id 0x20>
+    +-o usb-hub-port-hs@02100000  <class AppleUSB20XHCIPort, id 0x21>
+    | "locationID" = 34603008
+    | +-o USB2 Hub@02100000  <class IOUSBHostDevice, id 0x22>
+    |   "idVendor" = 1452
+    |   "idProduct" = 32775
+    |   "bDeviceClass" = 9
+    |   "Built-In" = Yes
+    |   "locationID" = 34603008
+    |   +-o AppleUSB20HubPort@02110000  <class AppleUSB20HubPort, id 0x23>
+    |   | +-o Micro@02110000  <class IOUSBHostDevice, id 0x24>
+    |   |   "idVendor" = 1133
+    |   |   "idProduct" = 2700
+    |   |   "USB Product Name" = "Micro"
+    |   |   "USBSpeed" = 3
+    |   |   "locationID" = 34668544
+    |   +-o AppleUSB20HubPort@02120000  <class AppleUSB20HubPort, id 0x25>
+    |     +-o Hub du bureau@02120000  <class IOUSBHostDevice, id 0x26>
+    |       "idVendor" = 1507
+    |       "idProduct" = 1552
+    |       "bDeviceClass" = 9
+    |       "USB Product Name" = "Hub du bureau"
+    |       "locationID" = 34734080
+    |       +-o AppleUSB20HubPort@02123000  <class AppleUSB20HubPort, id 0x27>
+    |         +-o Webcam@02123000  <class IOUSBHostDevice, id 0x28>
+    |           "idVendor" = 1133
+    |           "idProduct" = 2093
+    |           "USB Product Name" = "Webcam"
+    |           "USBSpeed" = 3
+    |           "locationID" = 34746368
+    +-o usb-hub-port-ss@02200000  <class AppleUSB30XHCIPort, id 0x29>
+      "locationID" = 35651584
+"#;
+
+#[test]
+fn prises_avant_du_mac_mini() {
+    let read = |text: &str| collect(&Reading { registry: photograph(text), computer: Computer { model: "Mac mini (2024)".into(), ..Default::default() }, ..Default::default() });
+    let s = read(FRONT);
+    assert_eq!(s.ports.iter().map(|p| p.id.as_str()).collect::<Vec<_>>(), ["mac|USB-C@1", "mac|USB-C@5", "mac|USB-C@6"], "ni le hub interne, ni une prise en double");
+    assert_eq!((port_kind(&s, find(&s, "Micro")), port_kind(&s, find(&s, "Webcam"))), ("mac|USB-C@5", "mac|USB-C@6"), "la webcam passe par un hub branché devant");
+    // Un seul appareil, une seule prise occupée : c'est elle, quelle que soit la sortie du hub
+    let one = FRONT[..FRONT.find("    |   +-o AppleUSB20HubPort@02120000").unwrap()].replace("\"PortNumber\" = 6\n", "\"PortNumber\" = 6\n  | \"ConnectionActive\" = Yes\n");
+    let s = read(&one);
+    assert_eq!(port_kind(&s, find(&s, "Micro")), "mac|USB-C@6");
+}
+
 /// Relevé sur un vrai Mac (macOS 26, puce Intel) : la voie USB 2 et la voie USB 3 d'une prise se désignent par leur chemin
 const PAIR: &str = r#"
 +-o Root  <class IORegistryEntry, id 0x1>

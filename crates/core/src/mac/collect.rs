@@ -85,7 +85,7 @@ impl Collector {
         let id = |d: &Usb| self.ids[&d.id].clone();
 
         // ------------------------------------------------------------ prises du Mac
-        let (mut ports, lane_port, socket_port) = find_ports(&usb, &sockets, read.computer.model.starts_with("MacBook"));
+        let Found { mut ports, lane_port, socket_port, inner_port } = find_ports(&usb, &sockets, read.computer.model.starts_with("MacBook"));
         // Station Thunderbolt : la prise qui la porte, ou son contrôleur USB à part
         let dock_id = |x: &thunderbolt::Router| format!("DOCK:TB:{}", fingerprint(&format!("{}|{}|{:?}|{}", x.maker, x.model, x.socket, x.depth)));
         let port_of_number = |n: i64| sockets.iter().position(|s| s.kind == Kind::UsbC && s.number == n).and_then(|i| socket_port[i]);
@@ -94,7 +94,8 @@ impl Collector {
             let lane = usb.lane(d);
             let far = lane.is_some_and(|l| l.external);
             let dock = if far { routers.iter().find(|x| x.depth == 1).map(&dock_id) } else { None };
-            Place { port: if far { None } else { lane.and_then(|l| lane_port.get(&l.id).copied()) }, hubs: chain[1..].iter().map(|h| h.product.clone().unwrap_or_else(|| "USB Hub".into())).collect(), dock }
+            let port = lane.and_then(|l| lane_port.get(&l.id)).or_else(|| chain.iter().find_map(|x| inner_port.get(&x.id)));
+            Place { port: if far { None } else { port.copied() }, hubs: chain[1..].iter().map(|h| h.product.clone().unwrap_or_else(|| "USB Hub".into())).collect(), dock }
         };
         // Ajoute à un appareil sa prise, sa vitesse et sa puissance déclarée
         let set_usb_info = |d: &mut Device, u: &Usb, ports: &mut Vec<Port>| {
@@ -442,9 +443,17 @@ fn scrub(v: Value, keep: &dyn Fn(&str) -> bool) -> Value {
     }
 }
 
-/// Prises du Mac : celles que macOS nomme (puces Apple), puis les voies USB qui n'appartiennent à aucune d'elles.
-/// Renvoie aussi la prise de chaque voie, et celle de chaque prise physique.
-fn find_ports(usb: &Topology, sockets: &[Socket], macbook: bool) -> (Vec<Port>, HashMap<u64, usize>, Vec<Option<usize>>) {
+struct Found {
+    ports: Vec<Port>,
+    /// Prise de chaque voie USB
+    lane_port: HashMap<u64, usize>,
+    /// Prise affichée pour chaque prise que macOS nomme
+    socket_port: Vec<Option<usize>>,
+    /// Prise d'un appareil relié par un hub monté dans le Mac
+    inner_port: HashMap<u64, usize>,
+}
+/// Prises du Mac : celles que macOS nomme (puces Apple), puis les voies USB qui n'appartiennent à aucune d'elles
+fn find_ports(usb: &Topology, sockets: &[Socket], macbook: bool) -> Found {
     let (mut ports, mut lane_port, mut socket_port): (Vec<Port>, HashMap<u64, usize>, Vec<Option<usize>>) = (Vec::new(), HashMap::new(), vec![None; sockets.len()]);
     for (i, s) in sockets.iter().enumerate() {
         let kind = match s.kind {
@@ -478,9 +487,11 @@ fn find_ports(usb: &Topology, sockets: &[Socket], macbook: bool) -> (Vec<Port>, 
             None => alone.push(l),
         }
     }
+    let inner_port = behind_inner_hub(usb, sockets, &socket_port, &lane_port);
     // Voies sans prise nommée (Mac Intel, prises USB‑A des Mac de bureau) : montrées quand un appareil y est branché. Les Mac que
     // macOS 13 accepte n'ont que des prises USB 3, et les portables que des USB‑C : l'appareil n'occupe parfois que la voie USB 2
-    let used = |l: &usb::Lane| usb.devices.iter().find(|d| d.parent.is_none() && d.lane == Some(l.id) && (usb.is_external(d) || d.is_hub() && !d.built_in));
+    let placed = |hub: &Usb| usb.children(hub.id).any(|c| inner_port.contains_key(&c.id));
+    let used = |l: &usb::Lane| usb.devices.iter().find(|d| d.parent.is_none() && d.lane == Some(l.id) && (usb.is_external(d) || d.is_hub() && !d.built_in && !placed(d)));
     for l in &alone {
         if lane_port.contains_key(&l.id) || used(l).is_none() {
             continue;
@@ -517,7 +528,24 @@ fn find_ports(usb: &Topology, sockets: &[Socket], macbook: bool) -> (Vec<Port>, 
             ports[i].n = Some(n);
         }
     }
-    (ports, lane_port, socket_port)
+    Found { ports, lane_port, socket_port, inner_port }
+}
+/// Prises avant d'un Mac mini ou d'un Mac Studio : un hub monté dans le Mac les dessert. macOS les nomme aussi, mais sans dire laquelle
+/// est au bout de chaque sortie du hub : celles qui sont occupées, dans l'ordre
+fn behind_inner_hub(usb: &Topology, sockets: &[Socket], socket_port: &[Option<usize>], lane_port: &HashMap<u64, usize>) -> HashMap<u64, usize> {
+    let plugged: Vec<&Usb> = usb.devices.iter().filter(|d| usb.is_external(d) && d.parent.and_then(|p| usb.device(p)).is_some_and(|h| usb.is_inner_hub(h))).collect();
+    // Seules les prises reliées directement à la puce négocient la puissance (« CC »)
+    let simple = sockets.iter().zip(socket_port).filter(|(s, _)| s.is_usb() && !s.supported.is_empty() && !s.carries("CC"));
+    let free: Vec<(&Socket, usize)> = simple.filter_map(|(s, p)| Some((s, (*p)?))).filter(|(_, p)| !lane_port.values().any(|x| x == p)).collect();
+    let busy: Vec<usize> = free.iter().filter(|(s, _)| s.connected).map(|(_, p)| *p).collect();
+    let mut outlets: Vec<u32> = plugged.iter().map(|d| d.outlet()).collect();
+    outlets.sort_unstable();
+    outlets.dedup();
+    let port = |outlet: u32| match outlets.iter().position(|o| *o == outlet) {
+        Some(rank) if busy.len() == outlets.len() => busy.get(rank).copied(),
+        _ => free.get((outlet as usize).checked_sub(1)?).map(|(_, p)| *p),
+    };
+    plugged.iter().filter_map(|d| Some((d.id, port(d.outlet())?))).collect()
 }
 /// Voies USB 2 et USB 3 de la même prise : l'une désigne l'autre, ou chacune porte une moitié du même hub
 fn twins(usb: &Topology, a: &usb::Lane, b: &usb::Lane) -> bool {

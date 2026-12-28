@@ -78,6 +78,10 @@ pub struct Usb {
 }
 
 impl Usb {
+    /// Sortie du hub qui le porte : son emplacement ajoute un chiffre à chaque hub traversé (0x02110000 : bus 02, sorties 1 puis 1)
+    pub fn outlet(&self) -> u32 {
+        (0..6).map(|i| self.location >> (4 * i) & 0xF).find(|n| *n != 0).unwrap_or(0)
+    }
     pub fn is_hub(&self) -> bool {
         self.class == 0x09
     }
@@ -208,6 +212,10 @@ impl Topology {
             }
         }
         out
+    }
+    /// Hub monté dans le Mac, qui dessert plusieurs de ses prises
+    pub fn is_inner_hub(&self, d: &Usb) -> bool {
+        d.is_hub() && !self.is_external(d)
     }
     /// Branché par l'utilisateur, et non monté dans le Mac
     pub fn is_external(&self, d: &Usb) -> bool {

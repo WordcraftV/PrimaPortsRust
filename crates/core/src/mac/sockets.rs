@@ -133,7 +133,7 @@ impl Socket {
     pub fn is_usb(&self) -> bool {
         matches!(self.kind, Kind::UsbC | Kind::UsbA)
     }
-    fn carries(&self, what: &str) -> bool {
+    pub fn carries(&self, what: &str) -> bool {
         self.supported.iter().any(|t| t == what)
     }
     /// Thunderbolt et USB4 passent par « CIO »
