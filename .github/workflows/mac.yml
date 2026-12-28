@@ -14,40 +14,41 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  releve:
+  fichier:
     name: ${{ matrix.os }}
     strategy:
       fail-fast: false
       matrix:
-        os: [macos-26-intel]
+        os: [macos-26-intel, macos-26, macos-15]
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 35
+    timeout-minutes: 70
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           persist-credentials: false
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         with:
-          key: mac-rapide
+          key: mac-fichier
           cache-on-failure: true
-      - name: Relevé, collecte, surveillance
-        run: bash tools/mac/essai.sh
-        timeout-minutes: 8
+      - run: rustup target add aarch64-apple-darwin x86_64-apple-darwin
       - run: npm ci
-        if: always()
-      - name: Construction rapide
-        if: always()
-        run: |
-          CI=false npx tauri build --debug --target x86_64-apple-darwin 2>&1 | tail -25
-          mkdir -p out; cp target/x86_64-apple-darwin/debug/bundle/dmg/*.dmg out/; ls -la out
-        timeout-minutes: 25
-      - name: Paquet
-        if: always()
-        run: bash tools/mac/paquet.sh target/x86_64-apple-darwin/debug/bundle/macos/RustPorts.app
+      - name: Image disque
+        run: tools/build-mac.sh out
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: RustPorts-mac-${{ matrix.os }}
+          path: out/*
+          if-no-files-found: error
       - name: Comme un utilisateur
-        if: always()
-        run: UNE_PUCE=1 tools/check-mac.sh out/*.dmg images
+        run: tools/check-mac.sh out/*.dmg images
         timeout-minutes: 10
+      - name: Notifications et Dock
+        if: always()
+        run: bash tools/mac/essai.sh
+        timeout-minutes: 6
       - name: Images
         if: always()
         run: for f in images/*.png; do sips -Z 1200 -s format jpeg -s formatOptions 60 "$f" --out "${f%.png}.jpg" >/dev/null; echo "JPG64 $(basename "$f" .png) $(base64 -i "${f%.png}.jpg" | tr -d '\n')"; done
+      - name: Essais du cœur
+        run: cargo test -p rustports-core -- --nocapture 2>&1 | tail -60
+        timeout-minutes: 15

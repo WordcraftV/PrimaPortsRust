@@ -22,9 +22,9 @@ no_window() { ! windows; }
 running() { pgrep -xq RustPorts; }
 stopped() { ! running; }
 kind() { lsappinfo info -only ApplicationType "$(lsappinfo find LSDisplayName=RustPorts)" 2>/dev/null; }
-dock() { osascript -e 'tell application "System Events" to tell process "Dock" to get name of every UI element of list 1' 2>&1; }
-in_dock() { [[ "$(kind)" == *Foreground* && "$(dock)" == *RustPorts* ]]; }
-not_in_dock() { [[ "$(kind)" == *UIElement* && "$(dock)" != *RustPorts* ]]; }
+# Ce que macOS note pour le Dock : celui des Mac de GitHub met parfois plusieurs minutes à se redessiner
+in_dock() { [[ "$(kind)" == *Foreground* ]]; }
+not_in_dock() { [[ "$(kind)" == *UIElement* ]]; }
 front() { lsappinfo info -only name "$(lsappinfo front)" 2>/dev/null; }
 ui() { osascript -e "tell application \"System Events\" to tell process \"RustPorts\" to $1" 2>&1; }
 photo() { screencapture -x "$images/$1.png" 2>/dev/null; }
@@ -39,7 +39,8 @@ offline() { [ -z "$(online)" ]; }
 step "Installation"
 osascript -e 'tell application "RustPorts" to quit' >/dev/null 2>&1; rm -rf "$app" "$data" "$agent" ~/Library/WebKit/io.github.wordcraftv.rustports
 hdiutil attach -quiet "$dmg" || { no "image disque illisible"; exit 1; }
-open /Volumes/RustPorts; sleep 4; photo 1-image-disque; osascript -e 'tell application "Finder" to close every window' >/dev/null 2>&1
+open /Volumes/RustPorts; sleep 15; photo 1-image-disque   # le Finder tarde à montrer les icônes
+osascript -e 'tell application "Finder" to close every window' >/dev/null 2>&1
 check "raccourci vers Applications" test -L /Volumes/RustPorts/Applications
 cp -R /Volumes/RustPorts/RustPorts.app /Applications/
 hdiutil detach -quiet /Volumes/RustPorts || hdiutil detach -force -quiet /Volumes/RustPorts
@@ -51,7 +52,7 @@ step "Ouverture"
 open "$app"
 until_ok 25 windows && ok "la fenêtre s'affiche" || no "aucune fenêtre"
 sleep 4; photo 2-fenetre
-until_ok 10 in_dock && ok "présente dans le Dock" || no "absente du Dock : $(kind) · $(dock)"
+until_ok 5 in_dock && ok "présente dans le Dock" || no "absente du Dock : $(kind)"
 menus=$(ui 'get name of every menu bar item of menu bar 1'); echo "  menus : $menus"
 [[ "$menus" == *RustPorts*,*,* ]] && ok "menus de l'application" || no "menus"
 check "icône dans la barre des menus" bash -c "osascript -e 'tell application \"System Events\" to tell process \"RustPorts\" to get menu bar item 1 of menu bar 2'"
@@ -81,7 +82,7 @@ until_ok 8 screen removed && ok "débranchement vu" || no "débranchement manqu�
 step "Réouverture depuis le Finder ou le Dock"
 open "$app"
 until_ok 15 windows && ok "la fenêtre revient" || no "la fenêtre ne revient pas"
-until_ok 10 in_dock && ok "de nouveau dans le Dock" || no "absente du Dock"
+until_ok 5 in_dock && ok "de nouveau dans le Dock" || no "absente du Dock"
 
 step "Démarrage avec la session"
 read -r x y w h < <(ui 'get {position, size} of menu bar item 1 of menu bar 2' | tr -d ,)

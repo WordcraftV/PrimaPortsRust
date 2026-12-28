@@ -1,20 +1,34 @@
 #!/bin/bash
-# Provisoire : ce que la version Mac lit sur un Mac de GitHub.
+# Provisoire : notifications et Dock sur un Mac de GitHub, avec une application témoin.
 set +e
 sec() { echo; echo "@@@@ $* ($(date +%H:%M:%S))"; }
-sec systeme; sw_vers | tr '\n' ' '; sysctl -n hw.model hw.machine | tr '\n' ' '; echo
-sec collecte; cargo build -p rustports-core --bin rustports-collect 2>&1 | tail -1; ./target/debug/rustports-collect > /tmp/s.json; python3 - <<'P'
-import json
-s=json.load(open('/tmp/s.json')); reg=s['diagnostic'].pop('registry')
-print(json.dumps(s,ensure_ascii=False)[:9000]); print('registre :',len(reg),'éléments', json.dumps(reg,ensure_ascii=False)[:3500])
-P
-./target/debug/rustports-collect --bench 40
-sec surveillance; : > /tmp/w.txt; ./target/debug/rustports-collect --watch >> /tmp/w.txt 2>&1 & W=$!; sleep 2; echo "-- image ouverte" >> /tmp/w.txt
-hdiutil create -quiet -ov -size 20m -fs ExFAT -volname CLE /tmp/cle.dmg; hdiutil attach -quiet /tmp/cle.dmg; sleep 2; echo "-- image fermée" >> /tmp/w.txt; hdiutil detach -quiet /Volumes/CLE; sleep 1
-echo "-- écran virtuel" >> /tmp/w.txt; clang -fobjc-arc -framework Foundation -framework CoreGraphics tools/mac/ecran.m -o /tmp/ecran && (/tmp/ecran 5 & sleep 3; ./target/debug/rustports-collect | python3 -c "import json,sys; print([ (d['name'],d['nameKey'],d['connection'],d['info']) for d in json.load(sys.stdin)['devices'] if d['category']=='display'])"; wait); sleep 2
-ps -o rss=,time= -p $W; kill $W; cat /tmp/w.txt
-sec usb; ioreg -l -w0 -r -c AppleUSBHostPort | cut -c1-500 | grep -v "IOPowerManagement\|IOReportLegend\|IOCFPlugIn\|IOMatchedPers\|CFBundle\|IOProbe\|IOClass\|IOUser" | head -190
-sec dock
-d() { osascript -e 'tell application "System Events" to tell process "Dock" to get name of every UI element of list 1' 2>&1; }
-echo "avant : $(d)"; open -a TextEdit; sleep 5; echo "avec TextEdit : $(d)"; mkdir -p images; screencapture -x images/0-dock.png; osascript -e 'tell application "TextEdit" to quit'; defaults read com.apple.dock | grep -v "file-\|GUID\|bundle\|tile\|book" | head -30
+mkdir -p images; app=/Applications/Temoin.app; rm -rf $app /tmp/temoin.txt; mkdir -p $app/Contents/MacOS
+cat > /tmp/t.swift <<'S'
+import AppKit
+import UserNotifications
+func say(_ t: String) {
+    if let h = FileHandle(forWritingAtPath: "/tmp/temoin.txt") { h.seekToEndOfFile(); h.write((t + "\n").data(using: .utf8)!); h.closeFile() }
+}
+final class D: NSObject, NSApplicationDelegate {
+    func applicationDidFinishLaunching(_ n: Notification) {
+        let c = UNUserNotificationCenter.current()
+        c.getNotificationSettings { s in say("réglage avant : \(s.authorizationStatus.rawValue)") }
+        c.requestAuthorization(options: [.alert, .sound]) { ok, e in say("réponse : \(ok) \(String(describing: e))") }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 8) { c.getNotificationSettings { s in say("réglage après : \(s.authorizationStatus.rawValue)") } }
+    }
+}
+let d = D(), a = NSApplication.shared
+a.delegate = d; a.setActivationPolicy(.regular); a.run()
+S
+touch /tmp/temoin.txt; swiftc -O /tmp/t.swift -o $app/Contents/MacOS/Temoin
+plutil -create xml1 $app/Contents/Info.plist
+for kv in CFBundleIdentifier=io.github.wordcraftv.temoin CFBundleExecutable=Temoin CFBundleName=Temoin CFBundlePackageType=APPL CFBundleShortVersionString=1.0 CFBundleVersion=1; do plutil -insert "${kv%%=*}" -string "${kv#*=}" $app/Contents/Info.plist; done
+codesign --force -s - --options runtime $app
+sec "programmes des notifications"; ps axo pid,comm | grep -i "notif\|usernoted" | grep -v grep
+sec "témoin"; open $app; sleep 12; screencapture -x images/7-temoin.png; cat /tmp/temoin.txt
+sec "RustPorts"; tail -5 "$HOME/Library/Application Support/RustPorts"/*.log
+open /Applications/RustPorts.app; sleep 6; screencapture -x images/8-rustports.png; tail -3 "$HOME/Library/Application Support/RustPorts"/*.log
+sec "journal de macOS"; log show --last 8m --style compact --predicate '(process == "usernotificationsd" OR process == "NotificationCenter" OR process == "usernoted" OR process == "RustPorts" OR process == "Temoin") AND (eventMessage CONTAINS[c] "wordcraftv" OR subsystem CONTAINS "usernotifications")' 2>/dev/null | cut -c1-330 | tail -70
+sec "Dock redémarré"; killall Dock; sleep 9; screencapture -x images/9-dock.png
+osascript -e 'tell application "RustPorts" to quit'; pkill -x Temoin
 sec fini

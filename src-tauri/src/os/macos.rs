@@ -11,8 +11,8 @@ use objc2_user_notifications::{
 };
 use rustports_core::{log, PRODUCT};
 use std::path::{Path, PathBuf};
-use std::sync::OnceLock;
-use std::time::Duration;
+use std::sync::{Mutex, Once, OnceLock};
+use std::time::{Duration, Instant};
 use tauri::{ActivationPolicy, AppHandle, Manager};
 
 fn library() -> PathBuf {
@@ -231,15 +231,34 @@ pub fn register_notifications(app: &AppHandle, _: &str) {
         std::mem::forget(delegate); // le centre ne le garde pas lui-même
     }
 }
-/// La première fois, macOS demande à l'utilisateur s'il accepte les notifications
-pub fn notify(_: &AppHandle, title: &str, body: &str) {
+/// Suite donnée une fois l'accord de l'utilisateur connu. La première fois, macOS le lui demande
+fn when_allowed(then: impl Fn() + 'static) {
     let Some(c) = center() else { return };
-    let (title, body) = (title.to_string(), body.to_string());
-    let wanted = UNAuthorizationOptions::Alert | UNAuthorizationOptions::Sound;
     let answer = block2::RcBlock::new(move |granted: Bool, error: *mut NSError| {
-        if !granted.as_bool() {
+        // Noté au journal quand la réponse change
+        static LAST: Mutex<Option<bool>> = Mutex::new(None);
+        let ok = granted.as_bool();
+        if LAST.lock().unwrap_or_else(|e| e.into_inner()).replace(ok) != Some(ok) {
             let why = unsafe { error.as_ref() }.map(|e| format!(" ({} {})", e.domain(), e.code())).unwrap_or_default();
-            log::write(&format!("notifications refusées{why}"));
+            log::write(&format!("notifications {}{why}", if ok { "autorisées" } else { "refusées" }));
+        }
+        if ok {
+            then();
+        }
+    });
+    c.requestAuthorizationWithOptions_completionHandler(UNAuthorizationOptions::Alert | UNAuthorizationOptions::Sound, &answer);
+}
+/// Question posée à la première ouverture de la fenêtre, quand l'utilisateur est devant : posée au premier branchement, elle
+/// passerait inaperçue, et rien ne serait affiché tant qu'il n'y a pas répondu
+pub fn ask_to_notify() {
+    static ONCE: Once = Once::new();
+    ONCE.call_once(|| when_allowed(|| {}));
+}
+pub fn notify(_: &AppHandle, title: &str, body: &str) {
+    let (title, body, asked) = (title.to_string(), body.to_string(), Instant::now());
+    when_allowed(move || {
+        // L'accord a pu tarder : ce qui date n'intéresse plus
+        if asked.elapsed() > Duration::from_secs(60) {
             return;
         }
         let content = UNMutableNotificationContent::new();
@@ -256,7 +275,6 @@ pub fn notify(_: &AppHandle, title: &str, body: &str) {
             c.addNotificationRequest_withCompletionHandler(&request, Some(&sent));
         }
     });
-    c.requestAuthorizationWithOptions_completionHandler(wanted, &answer);
 }
 
 // ------------------------------------------------------------------ nom du réseau Wi‑Fi

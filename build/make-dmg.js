@@ -9,7 +9,7 @@ const fs = require('fs');
   const exe = process.env.PRIMAPORTS_BROWSER;
   const { chromium } = require('playwright-core');
   const browser = await chromium.launch(exe ? { executablePath: exe } : { channel: 'msedge' });
-  const page = await browser.newPage({ viewport: { width: 660, height: 420 }, deviceScaleFactor: 2 });
+  const page = await browser.newPage({ viewport: { width: 660, height: 440 }, deviceScaleFactor: 2 });
   await page.goto(pathToFileURL(path.join(__dirname, 'dmg.html')).href);
   await page.evaluate(() => document.fonts.ready);
   const png = await page.screenshot();

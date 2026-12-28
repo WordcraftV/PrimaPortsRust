@@ -197,6 +197,10 @@ pub fn reveal(app: &AppHandle) {
     if !s.window.visible.swap(true, Ordering::SeqCst) {
         let _ = w.show();
         let _ = w.set_focus();
+        #[cfg(target_os = "macos")]
+        if s.engine.lock().unwrap().settings.notify {
+            os::ask_to_notify();
+        }
     }
 }
 
