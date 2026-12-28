@@ -19,6 +19,7 @@ swiftc -O tools/mac/fenetres.swift -o /tmp/fenetres
 clang -fobjc-arc -framework Foundation -framework CoreGraphics tools/mac/ecran.m -o /tmp/ecran
 windows() { /tmp/fenetres RustPorts | awk '/niveau=0 /{n++} END{exit !n}'; }
 no_window() { ! windows; }
+banner() { /tmp/fenetres RustPorts | grep -q "niveau=26 "; }
 running() { pgrep -xq RustPorts; }
 stopped() { ! running; }
 kind() { lsappinfo info -only ApplicationType "$(lsappinfo find LSDisplayName=RustPorts)" 2>/dev/null; }
@@ -63,7 +64,12 @@ grep -q "collecte" "$data"/*.log && ok "collecte au journal : $(grep -h collecte
 step "Fermeture"
 ui 'click button 1 of window 1' >/dev/null
 until_ok 6 no_window && ok "la fenêtre se ferme" || no "la fenêtre reste ouverte"
-sleep 2; photo 3-notification
+if grep -q "notifications indisponibles" "$data"/*.log; then
+  until_ok 5 banner && ok "macOS refuse les notifications : bannière de RustPorts" || no "ni notification, ni bannière"
+else
+  sleep 1; echo "  $(grep -ho 'notifications .*' "$data"/*.log | tail -1)"
+fi
+photo 3-notification
 check "RustPorts continue" running
 until_ok 6 not_in_dock && ok "plus dans le Dock" || no "encore dans le Dock"
 [[ "$(front)" != *RustPorts* ]] && ok "une autre application a repris la main" || no "RustPorts garde la main sans fenêtre"

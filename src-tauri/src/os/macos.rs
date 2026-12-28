@@ -1,5 +1,8 @@
 //! Réglages propres au Mac, selon ses usages : données dans la Bibliothèque de l'utilisateur, démarrage par un « agent » à son nom,
 //! notifications avec l'accord de l'utilisateur, présence dans le Dock seulement quand la fenêtre est ouverte.
+#[path = "macos_banner.rs"]
+mod banner;
+
 use crate::{window, SharedState};
 use objc2::rc::Retained;
 use objc2::runtime::{AnyClass, AnyObject, Bool, NSObject, NSObjectProtocol, ProtocolObject};
@@ -7,11 +10,14 @@ use objc2::{define_class, msg_send, AnyThread, MainThreadMarker};
 use objc2_app_kit::{NSApplication, NSBackingStoreType, NSImage, NSWindow, NSWindowButton, NSWindowStyleMask};
 use objc2_foundation::{NSBundle, NSData, NSError, NSLocale, NSPoint, NSRect, NSSize, NSString, NSURL, NSUUID};
 use objc2_user_notifications::{
-    UNAuthorizationOptions, UNMutableNotificationContent, UNNotification, UNNotificationPresentationOptions, UNNotificationRequest, UNNotificationResponse, UNNotificationSound, UNUserNotificationCenter, UNUserNotificationCenterDelegate,
+    UNAuthorizationOptions, UNAuthorizationStatus, UNMutableNotificationContent, UNNotification, UNNotificationPresentationOptions, UNNotificationRequest, UNNotificationResponse, UNNotificationSettings, UNNotificationSound,
+    UNUserNotificationCenter, UNUserNotificationCenterDelegate,
 };
 use rustports_core::{log, PRODUCT};
+use std::cell::RefCell;
 use std::path::{Path, PathBuf};
-use std::sync::{Mutex, Once, OnceLock};
+use std::ptr::NonNull;
+use std::sync::{Arc, Mutex, Once, OnceLock};
 use std::time::{Duration, Instant};
 use tauri::{ActivationPolicy, AppHandle, Emitter, Manager};
 
@@ -198,6 +204,17 @@ define_class!(
 
     unsafe impl NSObjectProtocol for Delegate {}
 
+    impl Delegate {
+        /// Clic sur une bannière de RustPorts
+        #[unsafe(method(openFromBanner:))]
+        fn open_from_banner(&self, _: Option<&AnyObject>) {
+            banner::close_all();
+            if let Some(app) = APP.get() {
+                window::show(app);
+            }
+        }
+    }
+
     unsafe impl UNUserNotificationCenterDelegate for Delegate {
         /// Affichée même si RustPorts est l'application active : la fenêtre peut être fermée
         #[unsafe(method(userNotificationCenter:willPresentNotification:withCompletionHandler:))]
@@ -228,43 +245,80 @@ pub fn register_notifications(app: &AppHandle, _: &str) {
     if let Some(c) = center() {
         let delegate: Retained<Delegate> = unsafe { msg_send![Delegate::alloc(), init] };
         c.setDelegate(Some(ProtocolObject::from_ref(&*delegate)));
-        std::mem::forget(delegate); // le centre ne le garde pas lui-même
+        DELEGATE.set(Some(delegate)); // le centre ne le garde pas lui-même
     }
 }
-/// Réponse de l'utilisateur, dès qu'elle est connue
-static ANSWER: Mutex<Option<bool>> = Mutex::new(None);
-pub fn notifications_blocked() -> bool {
-    *ANSWER.lock().unwrap_or_else(|e| e.into_inner()) == Some(false)
+thread_local! {
+    static DELEGATE: RefCell<Option<Retained<Delegate>>> = const { RefCell::new(None) };
 }
-/// Suite donnée une fois l'accord de l'utilisateur connu. La première fois, macOS le lui demande
-fn when_allowed(then: impl Fn() + 'static) {
-    let Some(c) = center() else { return };
-    let answer = block2::RcBlock::new(move |granted: Bool, error: *mut NSError| {
-        let ok = granted.as_bool();
-        if ANSWER.lock().unwrap_or_else(|e| e.into_inner()).replace(ok) != Some(ok) {
-            let why = unsafe { error.as_ref() }.map(|e| format!(" ({} {})", e.domain(), e.code())).unwrap_or_default();
-            log::write(&format!("notifications {}{why}", if ok { "autorisées" } else { "refusées" }));
-            if let Some(app) = APP.get() {
-                let _ = app.emit("notify-blocked", !ok); // les réglages disent où les autoriser
-            }
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Answer {
+    Allowed,
+    /// L'utilisateur a dit non : RustPorts se tait
+    Refused,
+    /// macOS n'a rien demandé à l'utilisateur et refuse quand même : RustPorts affiche ses propres bannières
+    Unavailable,
+}
+static ANSWER: Mutex<Option<Answer>> = Mutex::new(None);
+pub fn notifications_blocked() -> bool {
+    *ANSWER.lock().unwrap_or_else(|e| e.into_inner()) == Some(Answer::Refused)
+}
+fn note(answer: Answer, why: &str) {
+    if ANSWER.lock().unwrap_or_else(|e| e.into_inner()).replace(answer) != Some(answer) {
+        log::write(&format!("notifications {}{why}", match answer {
+            Answer::Allowed => "autorisées",
+            Answer::Refused => "refusées",
+            Answer::Unavailable => "indisponibles, remplacées par des bannières",
+        }));
+        if let Some(app) = APP.get() {
+            let _ = app.emit("notify-blocked", answer == Answer::Refused); // les réglages disent où les autoriser
         }
-        if ok {
-            then();
+    }
+}
+/// Suite donnée une fois la réponse connue, sur un fil choisi par macOS. La première fois, il pose la question à l'utilisateur
+fn ask(then: impl Fn(Answer) + Send + Sync + 'static) {
+    let Some(c) = center() else { return };
+    let then = Arc::new(then);
+    let answered = block2::RcBlock::new(move |granted: Bool, error: *mut NSError| {
+        if granted.as_bool() {
+            note(Answer::Allowed, "");
+            return then(Answer::Allowed);
+        }
+        let why = unsafe { error.as_ref() }.map(|e| format!(" ({} {})", e.domain(), e.code())).unwrap_or_default();
+        let then = then.clone();
+        let status = block2::RcBlock::new(move |s: NonNull<UNNotificationSettings>| {
+            let answer = if unsafe { s.as_ref() }.authorizationStatus() == UNAuthorizationStatus::NotDetermined { Answer::Unavailable } else { Answer::Refused };
+            note(answer, &why);
+            then(answer);
+        });
+        if let Some(c) = center() {
+            c.getNotificationSettingsWithCompletionHandler(&status);
         }
     });
-    c.requestAuthorizationWithOptions_completionHandler(UNAuthorizationOptions::Alert | UNAuthorizationOptions::Sound, &answer);
+    c.requestAuthorizationWithOptions_completionHandler(UNAuthorizationOptions::Alert | UNAuthorizationOptions::Sound, &answered);
 }
 /// Question posée à la première ouverture de la fenêtre, quand l'utilisateur est devant : posée au premier branchement, elle
 /// passerait inaperçue, et rien ne serait affiché tant qu'il n'y a pas répondu
 pub fn ask_to_notify() {
     static ONCE: Once = Once::new();
-    ONCE.call_once(|| when_allowed(|| {}));
+    ONCE.call_once(|| ask(|_| {}));
 }
-pub fn notify(_: &AppHandle, title: &str, body: &str) {
-    let (title, body, asked) = (title.to_string(), body.to_string(), Instant::now());
-    when_allowed(move || {
-        // L'accord a pu tarder : ce qui date n'intéresse plus
-        if asked.elapsed() > Duration::from_secs(60) {
+pub fn notify(app: &AppHandle, title: &str, body: &str) {
+    let (app, title, body, asked) = (app.clone(), title.to_string(), body.to_string(), Instant::now());
+    ask(move |answer| {
+        // La réponse a pu tarder : ce qui date n'intéresse plus
+        if answer == Answer::Refused || asked.elapsed() > Duration::from_secs(60) {
+            return;
+        }
+        if answer == Answer::Unavailable {
+            let (handle, title, body) = (app.clone(), title.clone(), body.clone());
+            let _ = app.run_on_main_thread(move || {
+                DELEGATE.with_borrow(|d| {
+                    if let Some(d) = d {
+                        banner::show(&handle, &title, &body, d);
+                    }
+                })
+            });
             return;
         }
         let content = UNMutableNotificationContent::new();
