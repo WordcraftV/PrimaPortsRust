@@ -1,7 +1,7 @@
 {
   "name": "rustports",
   "productName": "RustPorts",
-  "version": "2.8.0",
+  "version": "2.8.1",
   "description": "Les ports actifs de votre PC, en temps réel / Your PC's active ports, in real time.",
   "author": "RustPorts",
   "license": "UNLICENSED",

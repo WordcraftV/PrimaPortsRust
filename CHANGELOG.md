@@ -1,5 +1,10 @@
 # Journal des changements
 
+## 2.8.1 — Notifications et prises avant sur Mac
+
+- **Notifications** (Mac) : tant que vous n'avez pas répondu à la question que pose macOS, il n'en affiche aucune. RustPorts montre alors ses propres bannières. Si vous les avez refusées, les réglages le disent et expliquent où les autoriser.
+- **Mac mini et Mac Studio** : un appareil branché sur une prise USB‑C avant est montré sur cette prise.
+
 ## 2.8.0 — RustPorts arrive sur Mac
 
 - **Version Mac** : un seul fichier `.dmg`, pour les puces Apple et Intel, à partir de macOS 13. Mêmes fonctions et même interface que sous Windows et Linux, avec les usages du Mac : boutons rouge, jaune et vert, icône dans la barre des menus, menus et raccourcis ⌘, présence dans le Dock seulement quand la fenêtre est ouverte. Aucun mot de passe administrateur, aucune autorisation à donner pour voir ses appareils.

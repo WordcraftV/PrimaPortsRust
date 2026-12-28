@@ -2950,7 +2950,7 @@ dependencies = [
 
 [[package]]
 name = "rustports"
-version = "2.8.0"
+version = "2.8.1"
 dependencies = [
  "block2",
  "ksni",
@@ -2974,7 +2974,7 @@ dependencies = [
 
 [[package]]
 name = "rustports-core"
-version = "2.8.0"
+version = "2.8.1"
 dependencies = [
  "libc",
  "objc2",
@@ -2987,7 +2987,7 @@ dependencies = [
 
 [[package]]
 name = "rustports-tray-native"
-version = "2.8.0"
+version = "2.8.1"
 dependencies = [
  "tauri",
 ]
