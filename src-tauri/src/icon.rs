@@ -75,11 +75,19 @@ pub fn tray_icon() -> (Image<'static>, bool) {
 const DEFAULT_TRAY: &[u8] = include_bytes!("../icons/tray-mac.png");
 #[cfg(not(target_os = "macos"))]
 const DEFAULT_TRAY: &[u8] = include_bytes!("../icons/tray.png");
+#[cfg(target_os = "macos")]
+fn chosen_png() -> Option<Vec<u8>> {
+    CURRENT.lock().unwrap().as_ref().and_then(|p| base64(p.s256.strip_prefix(PREFIX)?))
+}
 /// Logo choisi, dans le Dock du Mac
 #[cfg(target_os = "macos")]
 pub fn show_in_dock() {
-    let png = CURRENT.lock().unwrap().as_ref().and_then(|p| base64(p.s256.strip_prefix(PREFIX)?));
-    crate::os::set_dock_icon(png.as_deref());
+    crate::os::set_dock_icon(chosen_png().as_deref());
+}
+/// Logo des bannières. Pris dans le programme : le demander à macOS peut figer RustPorts tant qu'il n'a pas fini de le dessiner
+#[cfg(target_os = "macos")]
+pub fn banner_png() -> Vec<u8> {
+    chosen_png().unwrap_or_else(|| include_bytes!("../icons/128x128.png").to_vec())
 }
 pub fn window_icon(_app: &AppHandle) -> Option<Image<'static>> {
     CURRENT.lock().unwrap().as_ref().and_then(|p| image(&p.s256))

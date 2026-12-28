@@ -3,12 +3,12 @@
 use super::Delegate;
 use objc2::rc::Retained;
 use objc2::runtime::AnyObject;
-use objc2::{msg_send, sel, MainThreadMarker, MainThreadOnly};
+use objc2::{msg_send, sel, AnyThread, MainThreadMarker, MainThreadOnly};
 use objc2_app_kit::{
-    NSApplication, NSBackingStoreType, NSClickGestureRecognizer, NSColor, NSFont, NSImageView, NSPanel, NSScreen, NSStatusWindowLevel, NSTextField, NSVisualEffectBlendingMode, NSVisualEffectMaterial, NSVisualEffectState,
+    NSBackingStoreType, NSClickGestureRecognizer, NSColor, NSFont, NSImage, NSImageView, NSPanel, NSScreen, NSStatusWindowLevel, NSTextField, NSVisualEffectBlendingMode, NSVisualEffectMaterial, NSVisualEffectState,
     NSVisualEffectView, NSWindowCollectionBehavior, NSWindowStyleMask,
 };
-use objc2_foundation::{NSPoint, NSRect, NSSize, NSString};
+use objc2_foundation::{NSData, NSPoint, NSRect, NSSize, NSString};
 use std::cell::{Cell, RefCell};
 use std::time::Duration;
 use tauri::AppHandle;
@@ -85,7 +85,8 @@ pub fn show(app: &AppHandle, title: &str, body: &str, target: &Delegate) {
             let _: () = msg_send![&*layer, setMasksToBounds: true];
         }
     }
-    if let Some(image) = NSApplication::sharedApplication(mtm).applicationIconImage() {
+    if let Some(image) = NSImage::initWithData(NSImage::alloc(), &NSData::with_bytes(&crate::icon::banner_png())) {
+        image.setSize(NSSize::new(ICON, ICON));
         let icon = NSImageView::imageViewWithImage(&image, mtm);
         icon.setFrame(rect(PAD, (height - ICON) / 2.0, ICON, ICON));
         back.addSubview(&icon);

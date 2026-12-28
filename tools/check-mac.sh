@@ -28,6 +28,9 @@ in_dock() { [[ "$(kind)" == *Foreground* ]]; }
 not_in_dock() { [[ "$(kind)" == *UIElement* ]]; }
 front() { lsappinfo info -only name "$(lsappinfo front)" 2>/dev/null; }
 ui() { osascript -e "tell application \"System Events\" to tell process \"RustPorts\" to $1" 2>&1; }
+# Figé : où en est chaque fil de RustPorts
+stack() { echo "  --- où en est RustPorts"; sample RustPorts 1 -mayDie 2>/dev/null | sed -n '/^Call graph/,/^Total number/p' | cut -c1-150 | head -70; }
+quit() { osascript -e 'with timeout of 15 seconds' -e 'tell application "RustPorts" to quit' -e 'end timeout' >/dev/null 2>&1; }
 photo() { screencapture -x "$images/$1.png" 2>/dev/null; }
 # Mémoire de l'application et de son moteur web, en Mo
 memory() { footprint -p RustPorts 2>/dev/null | sed -n 's/.*Footprint: \([0-9]*\) \([KMG]B\).*/\1 \2/p' | head -1; }
@@ -38,7 +41,8 @@ online() { local p; for p in $(pgrep -x RustPorts) $(pgrep -f "WebKit.(WebConten
 offline() { [ -z "$(online)" ]; }
 
 step "Installation"
-osascript -e 'tell application "RustPorts" to quit' >/dev/null 2>&1; rm -rf "$app" "$data" "$agent" ~/Library/WebKit/io.github.wordcraftv.rustports
+quit; rm -rf "$app" "$data" "$agent" ~/Library/WebKit/io.github.wordcraftv.rustports
+defaults delete io.github.wordcraftv.rustports >/dev/null 2>&1
 hdiutil attach -quiet "$dmg" || { no "image disque illisible"; exit 1; }
 open /Volumes/RustPorts; sleep 15; photo 1-image-disque   # le Finder tarde à montrer les icônes
 osascript -e 'tell application "Finder" to close every window' >/dev/null 2>&1
@@ -65,7 +69,7 @@ step "Fermeture"
 ui 'click button 1 of window 1' >/dev/null
 until_ok 6 no_window && ok "la fenêtre se ferme" || no "la fenêtre reste ouverte"
 # Personne ne répond à la question de macOS sur les notifications : RustPorts affiche sa propre bannière
-until_ok 5 banner && ok "bannière « toujours ouvert »" || no "pas de bannière : $(grep -ho 'notifications .*' "$data"/*.log | tail -1)"
+until_ok 5 banner && ok "bannière « toujours ouvert »" || { no "pas de bannière : $(grep -ho 'notifications .*' "$data"/*.log | tail -1)"; stack; }
 photo 3-notification
 check "RustPorts continue" running
 until_ok 6 not_in_dock && ok "plus dans le Dock" || no "encore dans le Dock"
@@ -96,14 +100,14 @@ until_ok 5 test -f "$agent" && ok "inscrit à l'ouverture de session" || no "pas
 check "fichier de démarrage valide" plutil -lint "$agent"
 
 step "Arrêt, puis démarrage comme à l'ouverture de session"
-osascript -e 'tell application "RustPorts" to quit' >/dev/null 2>&1
-until_ok 10 stopped && ok "RustPorts s'arrête" || no "RustPorts ne s'arrête pas"
+quit
+until_ok 10 stopped && ok "RustPorts s'arrête" || { no "RustPorts ne s'arrête pas"; stack; pkill -x RustPorts; sleep 1; }
 grep -q "arrêt" "$data"/*.log && ok "arrêt propre au journal" || no "arrêt brutal"
 launchctl bootstrap "gui/$(id -u)" "$agent"
 until_ok 15 running && ok "lancé par macOS" || no "pas lancé par macOS"
 sleep 4; check "sans fenêtre" no_window; check "hors du Dock" not_in_dock
 check "ne se connecte à rien" offline
-osascript -e 'tell application "RustPorts" to quit' >/dev/null 2>&1; until_ok 10 stopped || pkill -x RustPorts
+quit; until_ok 10 stopped || pkill -x RustPorts
 launchctl bootout "gui/$(id -u)/io.github.wordcraftv.rustports" 2>/dev/null
 
 step "Journal"

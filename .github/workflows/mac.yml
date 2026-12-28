@@ -34,7 +34,7 @@ jobs:
       - run: cargo test -p rustports-core
 
   mac:
-    name: Image disque et tests
+    name: Image disque, essai et tests
     # GitHub manque surtout de Mac à puce Apple. Construit sur un Mac Intel, le fichier marche sur les deux
     needs: sans-mac
     runs-on: macos-26-intel
@@ -59,32 +59,9 @@ jobs:
           name: RustPorts-mac
           path: out/*
           if-no-files-found: error
-      - name: Tests Rust (cœur, collecteur sur de faux Mac, éjection de vraies images disque)
-        run: cargo test --workspace -- --nocapture
-      - name: Collecteur lancé seul, et sa vitesse
-        run: |
-          cargo build --release -p rustports-core --bin rustports-collect
-          target/release/rustports-collect | python3 -c "import json,sys; s=json.load(sys.stdin); assert s['computer']['model'], 'Collecte vide'; print(s['computer']['model'], s['computer']['os'], len(s['devices']), 'appareil(s)', len(s['ports']), 'prise(s)')"
-          target/release/rustports-collect --bench 30
-
-  # Le fichier que l'on télécharge, installé puis utilisé
-  mac-usage:
-    name: Comme un utilisateur
-    needs: mac
-    runs-on: macos-26-intel
-    permissions:
-      contents: read
-      actions: read   # relire les fichiers construits
-    steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
-        with:
-          persist-credentials: false
-      - name: Installation, fenêtre, menus, fermeture, démarrage avec la session, hors ligne, mémoire
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          gh run download "$GITHUB_RUN_ID" --name RustPorts-mac --dir out --repo "$GITHUB_REPOSITORY"
-          tools/check-mac.sh out/*.dmg images
+      - name: Comme un utilisateur (installation, fenêtre, menus, fermeture, démarrage avec la session, hors ligne, mémoire)
+        run: tools/check-mac.sh out/*.dmg images
+        timeout-minutes: 12
       - name: Provisoire, images
         if: always()
         run: for f in images/*.png; do sips -Z 1600 -s format jpeg -s formatOptions 60 "$f" --out /tmp/i.jpg >/dev/null; echo "JPG64 $(basename "$f" .png) $(base64 -i /tmp/i.jpg | tr -d '\n')"; done
@@ -94,3 +71,10 @@ jobs:
           name: interne-images-mac
           path: images/
           retention-days: 7
+      - name: Tests Rust (cœur, collecteur sur de faux Mac, éjection de vraies images disque)
+        run: cargo test --workspace -- --nocapture
+      - name: Collecteur lancé seul, et sa vitesse
+        run: |
+          cargo build --release -p rustports-core --bin rustports-collect
+          target/release/rustports-collect | python3 -c "import json,sys; s=json.load(sys.stdin); assert s['computer']['model'], 'Collecte vide'; print(s['computer']['model'], s['computer']['os'], len(s['devices']), 'appareil(s)', len(s['ports']), 'prise(s)')"
+          target/release/rustports-collect --bench 30
