@@ -96,9 +96,11 @@ pub use real::{eject, mounts, on_change};
 mod real {
     use super::super::sys::{self, Owned, Ref};
     use super::super::WANTS_DISKS;
-    use super::{disks, target, Disk, Mount};
+    use super::{disks, target, Disk, Mount, MEDIA};
     use crate::live::EjectResult;
     use crate::names::clean;
+    use std::cell::RefCell;
+    use std::collections::HashSet;
     use std::ffi::{c_char, c_int, c_void, CStr, CString, OsStr};
     use std::os::unix::ffi::OsStrExt;
     use std::path::Path;
@@ -115,6 +117,7 @@ mod real {
         fn DADiskCreateFromBSDName(alloc: Ref, session: Ref, name: *const c_char) -> Ref;
         fn DADiskUnmount(disk: Ref, options: u32, callback: Done, context: *mut c_void);
         fn DADiskEject(disk: Ref, options: u32, callback: Done, context: *mut c_void);
+        fn DADiskGetBSDName(disk: Ref) -> *const c_char;
         fn DADissenterGetStatus(dissenter: Ref) -> i32;
         fn DARegisterDiskAppearedCallback(session: Ref, matching: Ref, callback: Seen, context: *mut c_void);
         fn DARegisterDiskDisappearedCallback(session: Ref, matching: Ref, callback: Seen, context: *mut c_void);
@@ -250,20 +253,33 @@ mod real {
         })
     }
 
-    unsafe extern "C" fn seen(_: Ref, context: *mut c_void) {
-        (*(context as *const Box<dyn Fn()>))();
+    /// Qui prévenir, et les disques déjà là au démarrage : macOS les annonce tous une première fois
+    struct Listener {
+        tell: Box<dyn Fn()>,
+        already: RefCell<HashSet<String>>,
+    }
+    unsafe extern "C" fn appeared(disk: Ref, context: *mut c_void) {
+        let (listener, name) = (&*(context as *const Listener), DADiskGetBSDName(disk));
+        // Sans nom : un volume du réseau
+        if !name.is_null() && !listener.already.borrow_mut().remove(&*CStr::from_ptr(name).to_string_lossy()) {
+            (listener.tell)();
+        }
+    }
+    unsafe extern "C" fn left(_: Ref, context: *mut c_void) {
+        ((*(context as *const Listener)).tell)();
     }
     unsafe extern "C" fn edited(_: Ref, _: Ref, context: *mut c_void) {
-        (*(context as *const Box<dyn Fn()>))();
+        ((*(context as *const Listener)).tell)();
     }
     /// Prévient quand un disque arrive ou part, et quand un volume est ouvert ou fermé. À appeler depuis le fil de surveillance, dont
     /// la boucle reçoit les annonces ; l'abonnement dure autant que lui.
     pub fn on_change(callback: impl Fn() + 'static) {
         let Some(session) = Owned::new(unsafe { DASessionCreate(std::ptr::null()) }) else { return };
-        let context = Box::into_raw(Box::new(Box::new(callback) as Box<dyn Fn()>)) as *mut c_void;
+        let already = sys::photograph(WANTS_DISKS).all(MEDIA).filter_map(|n| n.props.text("BSD Name")).collect();
+        let context = Box::into_raw(Box::new(Listener { tell: Box::new(callback), already: RefCell::new(already) })) as *mut c_void;
         unsafe {
-            DARegisterDiskAppearedCallback(session.get(), std::ptr::null(), seen, context);
-            DARegisterDiskDisappearedCallback(session.get(), std::ptr::null(), seen, context);
+            DARegisterDiskAppearedCallback(session.get(), std::ptr::null(), appeared, context);
+            DARegisterDiskDisappearedCallback(session.get(), std::ptr::null(), left, context);
             DARegisterDiskDescriptionChangedCallback(session.get(), std::ptr::null(), kDADiskDescriptionWatchVolumePath, edited, context);
             DASessionScheduleWithRunLoop(session.get(), CFRunLoopGetCurrent(), kCFRunLoopDefaultMode);
         }

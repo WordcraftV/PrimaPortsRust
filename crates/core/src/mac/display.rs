@@ -92,6 +92,12 @@ pub fn diagonal(s: &Shown) -> Option<f64> {
     (8.0..200.0).contains(&inches).then(|| (inches * 10.0).round() / 10.0)
 }
 
+/// Taille en millimètres ; rien quand macOS l'invente : un écran qui ne donne pas la sienne a droit à 72 points par pouce
+fn true_size(mm: (f64, f64), widths: [usize; 2]) -> (f64, f64) {
+    let invented = widths.iter().any(|&w| w > 0 && (mm.0 - w as f64 * 25.4 / 72.0).abs() < 1.0);
+    if invented { (0.0, 0.0) } else { mm }
+}
+
 #[cfg(target_os = "macos")]
 pub use real::{on_change, shown};
 
@@ -119,6 +125,7 @@ mod real {
         fn CGDisplayScreenSize(display: u32) -> Size;
         fn CGDisplayCopyDisplayMode(display: u32) -> Ref;
         fn CGDisplayCopyAllDisplayModes(display: u32, options: Ref) -> Ref;
+        fn CGDisplayModeGetWidth(mode: Ref) -> usize;
         fn CGDisplayModeGetPixelWidth(mode: Ref) -> usize;
         fn CGDisplayModeGetPixelHeight(mode: Ref) -> usize;
         fn CGDisplayModeGetRefreshRate(mode: Ref) -> f64;
@@ -141,21 +148,22 @@ mod real {
         ids[..(n as usize).min(ids.len())]
             .iter()
             .map(|&d| unsafe {
-                let size = CGDisplayScreenSize(d);
+                let (size, now) = (CGDisplayScreenSize(d), Owned::new(CGDisplayCopyDisplayMode(d)));
+                let widths = now.as_ref().map_or([0; 2], |m| [CGDisplayModeGetWidth(m.get()), CGDisplayModeGetPixelWidth(m.get())]);
+                let (width_mm, height_mm) = super::true_size((size.w, size.h), widths);
                 // Un nombre inconnu vaut 0xFFFFFFFF, ou « unkn »
                 let known = |v: u32| if v == u32::MAX || v == 0x756E_6B6E { 0 } else { v };
-                Shown { vendor: known(CGDisplayVendorNumber(d)), product: known(CGDisplayModelNumber(d)), serial: known(CGDisplaySerialNumber(d)), built_in: CGDisplayIsBuiltin(d) != 0, width_mm: size.w, height_mm: size.h, mode: mode(d) }
+                Shown { vendor: known(CGDisplayVendorNumber(d)), product: known(CGDisplayModelNumber(d)), serial: known(CGDisplaySerialNumber(d)), built_in: CGDisplayIsBuiltin(d) != 0, width_mm, height_mm, mode: now.map(|m| mode(d, m.get())) }
             })
             .collect()
     }
 
-    unsafe fn mode(display: u32) -> Option<Mode> {
-        let now = Owned::new(CGDisplayCopyDisplayMode(display))?;
+    unsafe fn mode(display: u32, now: Ref) -> Mode {
         let read = |m: Ref| (CGDisplayModeGetPixelWidth(m) as u32, CGDisplayModeGetPixelHeight(m) as u32, CGDisplayModeGetRefreshRate(m).round() as u32);
         let all = Owned::new(CGDisplayCopyAllDisplayModes(display, std::ptr::null()));
         let list: Vec<(Ref, u32)> = all.as_ref().map_or(vec![], |a| (0..CFArrayGetCount(a.get())).map(|i| CFArrayGetValueAtIndex(a.get(), i)).filter(|m| !m.is_null()).map(|m| (m, CGDisplayModeGetIOFlags(m))).collect());
         let native = list.iter().filter(|(_, f)| f & NATIVE != 0).map(|(m, _)| read(*m)).max_by_key(|(w, h, _)| *w as u64 * *h as u64);
-        Some(super::summary(read(now.get()), native, &list.iter().map(|(m, _)| read(*m)).collect::<Vec<_>>()))
+        super::summary(read(now), native, &list.iter().map(|(m, _)| read(*m)).collect::<Vec<_>>())
     }
 
     /// Demande à être prévenu quand un écran est branché, débranché ou réglé autrement
@@ -195,5 +203,7 @@ mod tests {
         assert_eq!((maker(0x10AC), maker(0x610), maker(0)), ("DEL".into(), "APP".into(), String::new()));
         let s = |w, h| Shown { width_mm: w, height_mm: h, ..Default::default() };
         assert_eq!((diagonal(&s(597.0, 336.0)), diagonal(&s(0.0, 0.0)), diagonal(&s(160.0, 90.0))), (Some(27.0), None, None));
+        // Écran virtuel de 2560 × 1440 : macOS répond 903 × 508 mm, soit « 40,8 pouces »
+        assert_eq!((true_size((903.1, 508.0), [2560, 2560]), true_size((597.0, 336.0), [2560, 2560]), true_size((597.0, 336.0), [1920, 3840])), ((0.0, 0.0), (597.0, 336.0), (597.0, 336.0)));
     }
 }

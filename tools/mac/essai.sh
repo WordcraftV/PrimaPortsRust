@@ -14,4 +14,7 @@ hdiutil create -quiet -ov -size 20m -fs ExFAT -volname CLE /tmp/cle.dmg; hdiutil
 echo "-- écran virtuel" >> /tmp/w.txt; clang -fobjc-arc -framework Foundation -framework CoreGraphics tools/mac/ecran.m -o /tmp/ecran && (/tmp/ecran 5 & sleep 3; ./target/debug/rustports-collect | python3 -c "import json,sys; print([ (d['name'],d['nameKey'],d['connection'],d['info']) for d in json.load(sys.stdin)['devices'] if d['category']=='display'])"; wait); sleep 2
 ps -o rss=,time= -p $W; kill $W; cat /tmp/w.txt
 sec usb; ioreg -l -w0 -r -c AppleUSBHostPort | cut -c1-500 | grep -v "IOPowerManagement\|IOReportLegend\|IOCFPlugIn\|IOMatchedPers\|CFBundle\|IOProbe\|IOClass\|IOUser" | head -190
+sec dock
+d() { osascript -e 'tell application "System Events" to tell process "Dock" to get name of every UI element of list 1' 2>&1; }
+echo "avant : $(d)"; open -a TextEdit; sleep 5; echo "avec TextEdit : $(d)"; mkdir -p images; screencapture -x images/0-dock.png; osascript -e 'tell application "TextEdit" to quit'; defaults read com.apple.dock | grep -v "file-\|GUID\|bundle\|tile\|book" | head -30
 sec fini

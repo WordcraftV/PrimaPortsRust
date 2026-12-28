@@ -54,10 +54,12 @@ svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width:
 .winctl button.close:hover { background: #c42b1c; color: #fff; }
 .winctl button.left:hover { background: none; color: var(--ink-2); }   /* souris partie avec la fenêtre (voir forgetHover) */
 .winctl svg { width: 16px; height: 16px; stroke-width: 1.4; }
-/* Mac : ses trois boutons, à gauche, remplacent les nôtres. En plein écran, il les masque */
+/* Mac : ses trois boutons, à gauche, remplacent les nôtres. Ils gardent leur taille quand on agrandit l'interface : la barre aussi.
+   En plein écran, il les masque */
 [data-os="macos"] .winctl { display: none; }
 [data-os="macos"] .bar { padding-right: 0; }
-[data-os="macos"]:not(.fullscreen) .bar-in { padding-left: max(24px, calc(84px / var(--zoom, 1) - max(0px, (100vw - 1240px) / 2))); }
+[data-os="macos"] .bar-in { height: calc(60px / var(--zoom, 1)); }
+[data-os="macos"]:not(.fullscreen) .bar-in { padding-left: max(24px, calc((var(--lights, 80px) + 14px) / var(--zoom, 1) - max(0px, (100vw - 1240px) / 2))); }
 .menu-label { margin: 4px 10px 4px; font-size: 11.5px; color: var(--muted); text-transform: uppercase; letter-spacing: .05em; }
 .menu-pop hr { border: 0; border-top: 1px solid var(--line); margin: 6px 4px; }
 .menu-pop .check { display: flex; align-items: center; gap: 8px; }

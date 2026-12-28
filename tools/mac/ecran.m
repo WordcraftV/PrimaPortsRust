@@ -1,4 +1,4 @@
-// Provisoire : branche un écran virtuel pendant quelques secondes (essai de la détection). Usage : ecran secondes
+// Pour tools/check-mac.sh : branche un écran virtuel pendant quelques secondes. Usage : ecran secondes
 #import <CoreGraphics/CoreGraphics.h>
 #import <Foundation/Foundation.h>
 @interface CGVirtualDisplayDescriptor : NSObject

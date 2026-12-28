@@ -18,6 +18,9 @@ const DESTROY_AFTER: Duration = Duration::from_secs(30);
 /// aucun serveur. De lui-même, il en contacte deux chez Microsoft (réglages d'Edge, mises à jour de ses composants), avec un
 /// identifiant fixe. L'interface n'en a pas besoin : Tauri la lui donne sans passer par le réseau.
 const WEB_OPTIONS: &str = r#"--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection --host-rules="MAP * ~NOTFOUND""#;
+/// Hauteur de la barre du haut sur Mac, quel que soit le zoom de l'interface : ses trois boutons, eux, ne grandissent pas
+#[cfg(target_os = "macos")]
+const MAC_BAR: f64 = 60.0;
 /// Fenêtre refusée par WebView2 : un essai par seconde, vingt au plus
 const ATTEMPTS: u32 = 20;
 
@@ -288,7 +291,14 @@ fn create(app: &AppHandle, attempt: u32) {
     let (bg, _) = s.window.colors();
     // Connus de la page dès sa première image : sinon, quand elle tarde à charger, elle s'affiche un instant dans la langue du
     // moteur web au lieu de celle qui est choisie
-    let boot = json!({ "lang": s.lang().code(), "os": rustports_core::OS.to_lowercase() });
+    #[cfg_attr(not(target_os = "macos"), allow(unused_mut))]
+    let mut boot = json!({ "lang": s.lang().code(), "os": rustports_core::OS.to_lowercase(), "zoom": zoom });
+    #[cfg(target_os = "macos")]
+    let lights = os::lights(MAC_BAR);
+    #[cfg(target_os = "macos")]
+    {
+        boot["lights"] = json!(lights.right);
+    }
     let mut b = WebviewWindowBuilder::new(app, LABEL, WebviewUrl::App("index.html".into()))
         .title(rustports_core::PRODUCT)
         .inner_size(w, h)
@@ -307,7 +317,7 @@ fn create(app: &AppHandle, attempt: u32) {
     }
     #[cfg(target_os = "macos")]
     {
-        b = b.title_bar_style(tauri::TitleBarStyle::Overlay).hidden_title(true).traffic_light_position(LogicalPosition::new(18.0, 26.0)).accept_first_mouse(true);
+        b = b.title_bar_style(tauri::TitleBarStyle::Overlay).hidden_title(true).traffic_light_position(LogicalPosition::new(lights.x, lights.y)).accept_first_mouse(true);
     }
     if let Some(c) = color(&bg) {
         b = b.background_color(c);

@@ -4,8 +4,8 @@ use crate::{window, SharedState};
 use objc2::rc::Retained;
 use objc2::runtime::{AnyClass, AnyObject, Bool, NSObject, NSObjectProtocol, ProtocolObject};
 use objc2::{define_class, msg_send, AnyThread, MainThreadMarker};
-use objc2_app_kit::{NSApplication, NSImage};
-use objc2_foundation::{NSBundle, NSData, NSError, NSLocale, NSString, NSURL, NSUUID};
+use objc2_app_kit::{NSApplication, NSBackingStoreType, NSImage, NSWindow, NSWindowButton, NSWindowStyleMask};
+use objc2_foundation::{NSBundle, NSData, NSError, NSLocale, NSPoint, NSRect, NSSize, NSString, NSURL, NSUUID};
 use objc2_user_notifications::{
     UNAuthorizationOptions, UNMutableNotificationContent, UNNotification, UNNotificationPresentationOptions, UNNotificationRequest, UNNotificationResponse, UNNotificationSound, UNUserNotificationCenter, UNUserNotificationCenterDelegate,
 };
@@ -152,6 +152,41 @@ pub fn set_dock_icon(png: Option<&[u8]>) {
     unsafe { NSApplication::sharedApplication(mtm).setApplicationIconImage(image.as_deref()) };
 }
 
+/// Les trois boutons d'une fenêtre, posés sur une barre plus haute que la barre de titre
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Lights {
+    /// Position à donner à Tauri pour qu'ils soient centrés dans cette barre
+    pub x: f64,
+    pub y: f64,
+    /// Fin du troisième bouton, depuis le bord de la fenêtre
+    pub right: f64,
+}
+/// Bouton de macOS : largeur, hauteur, écart d'un bouton au suivant, milieu depuis le bas de la barre de titre
+type Button = (f64, f64, f64, f64);
+const MACOS_26: Button = (14.0, 14.0, 23.0, 16.0);
+
+fn placed((width, height, gap, middle): Button, bar: f64) -> Lights {
+    const X: f64 = 20.0;
+    Lights { x: X, y: bar / 2.0 - height + middle, right: X + 2.0 * gap + width }
+}
+/// Taille et écart changent avec la version de macOS : mesurés, la première fois, sur une fenêtre qui n'est jamais affichée
+pub fn lights(bar: f64) -> Lights {
+    static KNOWN: OnceLock<Button> = OnceLock::new();
+    let measured = || {
+        let mtm = MainThreadMarker::new()?;
+        let style = NSWindowStyleMask::Titled | NSWindowStyleMask::Closable | NSWindowStyleMask::Miniaturizable | NSWindowStyleMask::Resizable | NSWindowStyleMask::FullSizeContentView;
+        let frame = NSRect::new(NSPoint::new(0.0, 0.0), NSSize::new(640.0, 480.0));
+        let window = unsafe { NSWindow::initWithContentRect_styleMask_backing_defer(mtm.alloc(), frame, style, NSBackingStoreType::Buffered, true) };
+        unsafe { window.setReleasedWhenClosed(false) }; // rendue une seule fois, par nous
+        let at = |b| window.standardWindowButton(b).map(|b| b.frame());
+        let (close, next) = (at(NSWindowButton::CloseButton)?, at(NSWindowButton::MiniaturizeButton)?);
+        let gap = next.origin.x - close.origin.x;
+        (gap > close.size.width).then_some((close.size.width, close.size.height, gap, close.origin.y + close.size.height / 2.0))
+    };
+    let button = KNOWN.get().copied().or_else(|| measured().map(|m| *KNOWN.get_or_init(|| m)));
+    placed(button.unwrap_or(MACOS_26), bar)
+}
+
 // ------------------------------------------------------------------ notifications
 static APP: OnceLock<AppHandle> = OnceLock::new();
 
@@ -260,6 +295,15 @@ pub fn ask_wifi_name(app: &AppHandle) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn boutons_centres_dans_la_barre() {
+        // Milieu du bouton depuis le haut : hauteur que Tauri donne à la barre de titre, moins le milieu depuis le bas
+        let middle = |b: Button| b.1 + placed(b, 60.0).y - b.3;
+        let macos_13: Button = (14.0, 16.0, 20.0, 14.0);
+        assert_eq!((middle(MACOS_26), middle(macos_13)), (30.0, 30.0));
+        assert_eq!((placed(MACOS_26, 60.0).right, placed(macos_13, 60.0).right), (80.0, 74.0));
+    }
 
     #[test]
     fn demarrage_avec_la_session() {

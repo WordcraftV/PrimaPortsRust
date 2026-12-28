@@ -203,7 +203,11 @@ if (TAURI) test('Mac : ses boutons de fenêtre, touche ⌘, prises placées d’
     return load().then(T.emit.snapshot2);
   });
   assert.equal(await page.locator('.winctl').isVisible(), false, 'le Mac a les siens');
-  assert.ok(parseFloat(await page.locator('.bar-in').evaluate(el => getComputedStyle(el).paddingLeft)) >= 80, 'place laissée à ses boutons');
+  const bar = () => page.locator('.bar-in').evaluate(el => [parseFloat(getComputedStyle(el).paddingLeft), el.offsetHeight]);
+  assert.deepEqual(await bar(), [94, 60], 'place laissée à ses boutons');
+  await page.evaluate(() => noteZoom(0.8));   // interface réduite : ses boutons gardent leur taille, la barre aussi
+  assert.deepEqual((await bar()).map(v => Math.round(v * 0.8)), [94, 60]);
+  await page.evaluate(() => noteZoom(1));
   await page.evaluate(() => window.__test.emit.fullscreen(true));
   assert.equal(await page.locator('.bar-in').evaluate(el => getComputedStyle(el).paddingLeft), '24px', 'plein écran : le Mac les masque');
   assert.equal(await page.locator('[data-find-key]').innerText(), '⌘K');

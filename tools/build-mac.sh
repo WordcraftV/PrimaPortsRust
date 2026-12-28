@@ -7,6 +7,10 @@ version=$(node -p "require('./package.json').version")
 bundle=target/universal-apple-darwin/release/bundle
 rm -rf "$bundle"
 
+# Deux puces à construire, sur le Mac lent de GitHub : la dernière optimisation, qui relit tout le programme d'un bloc, est faite
+# en parallèle : le fichier est un peu plus gros, et prêt bien plus tôt.
+export CARGO_PROFILE_RELEASE_LTO=${CARGO_PROFILE_RELEASE_LTO:-thin}
+
 # Tauri range les icônes de la fenêtre d'installation avec le Finder, sauf s'il se croit sur un serveur (« CI »). Le Finder
 # d'un Mac de GitHub ne répond pas toujours du premier coup.
 for attempt in 1 2 3; do

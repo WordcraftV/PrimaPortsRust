@@ -726,6 +726,49 @@ const INTEL: &str = r#"
     "AvgTimeToEmpty" = 168
 "#;
 
+/// Relevé sur un vrai Mac (macOS 26, puce Intel) : la voie USB 2 et la voie USB 3 d'une prise se désignent par leur chemin
+const PAIR: &str = r#"
++-o Root  <class IORegistryEntry, id 0x1>
+  +-o AppleUSBXHCIPPT@07000000  <class AppleUSBXHCIPPT, id 0x20>
+    +-o AppleUSB20XHCIPort@07900000  <class AppleUSB20XHCIPort, id 0x21>
+    | "UsbProtocolCompanion (3.x)" = "IOService:/AppleACPIPlatformExpert/PC00@0/AppleACPIPCI/pci8086,1e31@7/AppleUSBXHCIPPT@07000000/AppleUSB30XHCIPort@07100000"
+    | "locationID" = 126877696
+    +-o AppleUSB20XHCIPort@07a00000  <class AppleUSB20XHCIPort, id 0x22>
+    | "UsbProtocolCompanion (3.x)" = "IOService:/AppleACPIPlatformExpert/PC00@0/AppleACPIPCI/pci8086,1e31@7/AppleUSBXHCIPPT@07000000/AppleUSB30XHCIPort@07200000"
+    | "locationID" = 127926272
+    +-o AppleUSB30XHCIPort@07100000  <class AppleUSB30XHCIPort, id 0x23>
+    | "locationID" = 118489088
+    +-o AppleUSB30XHCIPort@07200000  <class AppleUSB30XHCIPort, id 0x24>
+      "locationID" = 119537664
+"#;
+
+#[test]
+fn deux_voies_une_seule_prise() {
+    let plugged = |on: &str| {
+        let lane = format!("    +-o {on}  <class {}, id", on.split('@').next().unwrap());
+        let device = format!("    | +-o Souris@1  <class IOUSBHostDevice, id 0x99>\n    |   \"idVendor\" = 1133\n    |   \"idProduct\" = 49271\n    |   \"USB Product Name\" = \"Souris\"\n    |   \"USBSpeed\" = {}\n", if on.contains("USB30") { 4 } else { 3 });
+        let mut out = String::new();
+        let mut ours = false;
+        for l in PAIR.lines() {
+            ours |= l.starts_with(&lane);
+            out += l;
+            out.push('\n');
+            if ours && l.contains("\"locationID\"") {
+                out += &device;
+                ours = false;
+            }
+        }
+        collect(&Reading { registry: photograph(&out), ..Default::default() })
+    };
+    // USB 2 puis USB 3 dans la même prise : même identité, donc même nom et même place sur le schéma
+    let (slow, fast) = (plugged("AppleUSB20XHCIPort@07900000"), plugged("AppleUSB30XHCIPort@07100000"));
+    for s in [&slow, &fast] {
+        assert_eq!(s.ports.iter().map(|p| (p.id.as_str(), p.usb3)).collect::<Vec<_>>(), [("07100000+07900000", true)]);
+        assert_eq!(s.devices.iter().filter(|d| d.port_ref.as_deref() == Some("07100000+07900000")).count(), 1);
+    }
+    assert_eq!(plugged("AppleUSB20XHCIPort@07a00000").ports[0].id, "07200000+07a00000");
+}
+
 #[test]
 fn mac_intel() {
     let r = Reading {

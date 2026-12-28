@@ -77,6 +77,10 @@ const boot = window.rustportsBoot || {};   // langue et système, donnés par le
 let os = boot.os || 'windows';   // certains textes en dépendent
 let L = I18N.create(boot.lang || I18N.resolve('auto', navigator.language), os);   // textes de la langue courante
 document.documentElement.dataset.os = os;
+// Zoom de l'interface, et place que prennent les boutons d'un Mac, qui ne grandissent pas avec elle
+const noteZoom = z => { if (z > 0) document.documentElement.style.setProperty('--zoom', z); };
+noteZoom(boot.zoom);
+if (boot.lights) document.documentElement.style.setProperty('--lights', `${boot.lights}px`);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 // Heure d'un événement du journal ; la date s'ajoute dès qu'il n'est plus d'aujourd'hui
 function when(iso) {
@@ -751,9 +755,6 @@ api.onSnapshot(({ snapshot, events, prefs, alerts = [], history }) => {
 const wake = () => { if (!asleep() && state.dirty) render(); syncNetPolling(); };
 document.addEventListener('visibilitychange', wake);
 api.onMinimized?.(on => { minimized = on; wake(); });
-// Les boutons d'un Mac gardent leur taille quand on agrandit l'interface : la place à leur laisser en dépend
-const syncZoom = () => document.documentElement.style.setProperty('--zoom', window.innerWidth > 0 && window.outerWidth > 0 ? (window.outerWidth / window.innerWidth).toFixed(3) : 1);
-if (os === 'macos') { syncZoom(); window.addEventListener('resize', syncZoom); }
 api.onFullscreen?.(on => document.documentElement.classList.toggle('fullscreen', on));
 api.onSettings?.(() => openPanel('general'));
 
@@ -1002,9 +1003,8 @@ const BROWSER_KEYS = new Set(['p', 'r', 'f', 'g', 'j', 'u', 's', 'o', 'n', 't', 
 document.addEventListener('keydown', e => {
   // Sur Mac, la touche ⌘ ; ses autres raccourcis (⌘W, ⌘H, ⌘Q…) sont ceux du menu, en haut de l'écran
   const mac = os === 'macos', ctrl = mac ? e.metaKey : e.ctrlKey || e.metaKey;
-  if (ctrl && (e.key === '+' || e.key === '=')) { e.preventDefault(); api.setZoom?.('in'); return; }
-  if (ctrl && e.key === '-') { e.preventDefault(); api.setZoom?.('out'); return; }
-  if (ctrl && e.key === '0') { e.preventDefault(); api.setZoom?.('reset'); return; }
+  const step = ctrl && { '+': 'in', '=': 'in', '-': 'out', 0: 'reset' }[e.key];
+  if (step) { e.preventDefault(); api.setZoom?.(step).then(noteZoom); return; }
   if ((ctrl && !mac && BROWSER_KEYS.has(e.key.toLowerCase())) || (ctrl && e.shiftKey && e.key.toLowerCase() === 'i') || ['F3', 'F7', 'F12'].includes(e.key)) { e.preventDefault(); return; }
   if (ctrl && e.key.toLowerCase() === 'k') { e.preventDefault(); $('#q').focus(); $('#q').select(); }
   if (e.key === 'F5') { e.preventDefault(); refresh(); }

@@ -497,7 +497,10 @@ fn find_ports(usb: &Topology, sockets: &[Socket], macbook: bool) -> (Vec<Port>, 
         of.iter().for_each(|l| {
             lane_port.insert(l.id, ports.len());
         });
-        ports.push(Port::new(of.iter().map(|l| format!("{:08x}", l.location)).collect::<Vec<_>>().join("+"), kind, true));
+        // Même prise, qu'un appareil USB 2 ou USB 3 y soit branché : ses voies sont toujours dans le même ordre
+        let mut lanes: Vec<String> = of.iter().map(|l| format!("{:08x}", l.location)).collect();
+        lanes.sort();
+        ports.push(Port::new(lanes.join("+"), kind, true));
     }
     for (l, &p) in &lane_port {
         let speed = usb.devices.iter().filter(|d| d.lane == Some(*l)).map(|d| d.speed).fold(0.0, f64::max);

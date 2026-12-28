@@ -232,6 +232,9 @@ pub fn usages(n: &Node) -> Vec<(i64, i64)> {
     first.into_iter().chain(rest).collect()
 }
 
+/// L'autre voie de la même prise : USB 3 pour une voie USB 2, et l'inverse
+pub const COMPANION: [&str; 3] = ["UsbProtocolCompanion", "UsbProtocolCompanion (3.x)", "UsbProtocolCompanion (2.0)"];
+
 /// Voie d'un contrôleur ; rien pour la prise d'un hub branché
 fn lane(r: &Registry, n: &Node) -> Option<Lane> {
     let above = r.above(n);
@@ -259,7 +262,7 @@ fn lane(r: &Registry, n: &Node) -> Option<Lane> {
             _ => Connector::Unknown,
         },
         number: n.props.int("port-number"),
-        companion: n.props.text("UsbProtocolCompanion"),
+        companion: n.props.first(&COMPANION),
         socket,
         external,
     })

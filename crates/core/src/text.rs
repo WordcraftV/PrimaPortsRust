@@ -375,6 +375,16 @@ mod tests {
     }
 
     #[test]
+    fn textes_du_mac() {
+        let mac = |lang| Text { lang, os: "macOS" };
+        assert!(mac(Lang::Fr).t("adv.charger.text", &[("w", "3".into())]).contains("alors que le Mac est branché"));
+        assert_eq!(mac(Lang::En).t("tray.login", &[]), "Open at login");
+        // Le nom d'un appareil reste celui qu'il donne
+        assert!(mac(Lang::Fr).t("adv.loose.radio", &[("name", "PC Remote".into()), ("n", "3".into())]).starts_with("PC Remote : 3 déconnexions"));
+        assert!(Text { lang: Lang::Fr, os: "Windows" }.t("adv.charger.text", &[]).contains("le PC est branché"));
+    }
+
+    #[test]
     fn resultat_d_une_ejection() {
         let fr = Text::new(Lang::Fr);
         assert_eq!(fr.ejected("Clé rouge", true, 0, 0, "").1, "Clé rouge peut être retiré en toute sécurité.");

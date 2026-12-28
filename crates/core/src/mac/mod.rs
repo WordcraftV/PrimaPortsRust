@@ -33,7 +33,7 @@ const WANTS: &[Want] = &[
     Want { class: sockets::SOCKET, own: &["PortDescription", "PortTypeDescription", "PortType", "PortNumber", "ConnectionActive", "TransportsSupported", "TransportsActive"], up: &["port-location"] },
     Want { class: sockets::TRANSPORT, own: &[], up: &[] },
     Want { class: sockets::SOURCE, own: &[], up: &[] },
-    Want { class: usb::PORT, own: &["locationID", "UsbConnector", "usb-port-type", "UsbIOPort", "UsbProtocolCompanion"], up: &["port-number", "IOPCITunnelled"] },
+    Want { class: usb::PORT, own: &["locationID", "UsbConnector", "usb-port-type", "UsbIOPort", usb::COMPANION[0], usb::COMPANION[1], usb::COMPANION[2]], up: &["port-number", "IOPCITunnelled"] },
     Want { class: usb::DEVICE, own: &[], up: &[] },
     Want { class: usb::INTERFACE, own: &["bInterfaceNumber", "bInterfaceClass", "bInterfaceSubClass", "bInterfaceProtocol", "kUSBString", "USB Interface Name"], up: &[] },
     Want {
