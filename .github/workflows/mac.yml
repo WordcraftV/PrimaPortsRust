@@ -1,0 +1,29 @@
+# Provisoire : préparation de la version Mac (relevés sur de vrais macOS). Retiré une fois la version prête.
+name: Mac (essais)
+
+on:
+  push:
+    branches: [RustMain]
+    paths: ['.github/workflows/mac.yml', 'tools/mac/**']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: mac-essais
+  cancel-in-progress: true
+
+jobs:
+  releve:
+    name: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-26, macos-15, macos-15-intel, macos-26-intel]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - run: bash tools/mac/essai.sh
