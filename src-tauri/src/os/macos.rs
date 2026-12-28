@@ -184,8 +184,8 @@ define_class!(
 
 /// Centre de notifications ; rien si le programme est lancé hors de son application (essais), où Apple l'interdit
 fn center() -> Option<Retained<UNUserNotificationCenter>> {
-    NSBundle::mainBundle().bundleIdentifier()?;
-    Some(UNUserNotificationCenter::currentNotificationCenter())
+    let bundle = NSBundle::mainBundle();
+    (bundle.bundleIdentifier().is_some() && bundle.bundlePath().to_string().ends_with(".app")).then(UNUserNotificationCenter::currentNotificationCenter)
 }
 /// À faire au démarrage : un clic sur une notification peut relancer l'application
 pub fn register_notifications(app: &AppHandle, _: &str) {

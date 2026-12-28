@@ -388,7 +388,7 @@ fn air() -> Reading {
 #[test]
 fn prises_d_un_macbook_air() {
     let s = collect(&air());
-    let kinds: Vec<(&str, &str, Option<u32>, Option<&str>, bool)> = s.ports.iter().map(|p| (p.id.as_str(), p.kind.as_str(), p.n, p.place.as_deref(), p.thunderbolt)).collect();
+    let kinds: Vec<_> = s.ports.iter().map(|p| (p.id.as_str(), p.kind.as_str(), p.n, p.place.as_deref(), p.thunderbolt)).collect();
     assert_eq!(kinds, [("mac|USB-C@1", "usb-c", Some(1), Some("left-back"), true), ("mac|USB-C@2", "usb-c", Some(2), Some("left-front"), true), ("mac|MagSafe 3@1", "magsafe", None, None, false)]);
     let ssd = find(&s, "SanDisk Extreme SSD");
     assert_eq!((port_kind(&s, ssd), ssd.speed_mbps, ssd.usage, ssd.vendor.as_deref(), ssd.id.as_str()), ("mac|USB-C@2", Some(10_000.0), Some(75), Some("SanDisk"), "USB\\VID_0781&PID_558C\\32303437"));
@@ -410,6 +410,37 @@ fn station_et_ecran_en_usb_c() {
     }
     assert_eq!((find(&s, "Keychron K2").category.as_str(), find(&s, "USB 10/100/1000 LAN").connection.as_str()), ("keyboard", "ethernet-usb"));
     assert_eq!(s.keyboards.iter().map(|k| k.name.as_str()).collect::<Vec<_>>(), ["Keychron K2"]);
+}
+
+/// MacBook Neo : deux prises USB‑C pareilles, mais l'une n'est qu'en USB 2
+#[test]
+fn prise_usb_c_en_usb_2() {
+    let supported = "\"TransportsSupported\" = (\"CC\",\"USB2\",\"USB3\",\"CIO\",\"DisplayPort\")";
+    let at = AIR.rfind(supported).unwrap();
+    let neo = format!("{}\"TransportsSupported\" = (\"CC\",\"USB2\"){}", &AIR[..at], &AIR[at + supported.len()..])
+        .replace("\"USB Serial Number\" = \"32303437\"\n    |       \"UsbLinkSpeed\" = 10000000000", "\"USB Serial Number\" = \"32303437\"\n    |       \"bcdUSB\" = 528\n    |       \"UsbLinkSpeed\" = 480000000");
+    let s = collect(&Reading { registry: photograph(&neo), ..air() });
+    let slow = s.port("mac|USB-C@2").unwrap();
+    assert_eq!((slow.usb3, slow.ss_plus, slow.thunderbolt, s.port("mac|USB-C@1").unwrap().usb3), (false, false, false, true));
+    let tip = s.advice.iter().find(|a| a.kind == "speed").expect("conseil : SSD sur la mauvaise prise");
+    assert_eq!((tip.cause.as_deref(), tip.port_ref.as_deref()), (Some("usb2-port"), Some("mac|USB-C@2")));
+}
+
+/// La carte réseau d'une station est « non débranchable » du hub de la station : elle reste un appareil branché sur le Mac
+#[test]
+fn non_debranchable_mais_dehors() {
+    let fixed = AIR.replace("    |           \"idVendor\" = 3034\n", "    |           \"idVendor\" = 3034\n    |           \"non-removable\" = \"yes\"\n");
+    assert_ne!(fixed, AIR);
+    let s = collect(&Reading { registry: photograph(&fixed), ..air() });
+    assert_eq!(port_kind(&s, find(&s, "USB 10/100/1000 LAN")), "mac|USB-C@1");
+    // Hub monté dans un Mac de bureau : ce qu'on y branche est dehors, ce qui y est soudé est dedans
+    let inside = MINI.replace("  | |   \"USB Product Name\" = \"USB2.0 Hub\"\n", "  | |   \"USB Product Name\" = \"USB2.0 Hub\"\n  | |   \"Built-In\" = Yes\n");
+    assert_ne!(inside, MINI);
+    let names = |text: &str| -> Vec<String> { collect(&Reading { registry: photograph(text), ..Default::default() }).devices.into_iter().map(|d| d.name).collect() };
+    assert!(names(&inside).contains(&"DataTraveler 3.0".to_string()));
+    let soldered = inside.replace("  | |       \"bcdUSB\" = 528\n", "  | |       \"non-removable\" = \"yes\"\n");
+    assert_ne!(soldered, inside);
+    assert!(!names(&soldered).contains(&"DataTraveler 3.0".to_string()));
 }
 
 #[test]

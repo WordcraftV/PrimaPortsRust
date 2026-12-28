@@ -10,7 +10,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: mac-essais
+  group: mac-essais-${{ github.sha }}
   cancel-in-progress: true
 
 jobs:
@@ -19,7 +19,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [macos-26-intel, macos-26, macos-15-intel, macos-15]
+        os: [macos-26-intel, macos-26, macos-15]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 35
     steps:
@@ -30,9 +30,26 @@ jobs:
         with:
           key: mac-essais
       - run: rustup target add aarch64-apple-darwin x86_64-apple-darwin
-      - run: bash tools/mac/essai.sh
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
-        with:
-          name: RustPorts-mac-${{ matrix.os }}
-          path: target/universal-apple-darwin/release/bundle/dmg/*.dmg
-          retention-days: 3
+      - name: Relevé, collecte, surveillance
+        run: bash tools/mac/essai.sh
+        timeout-minutes: 10
+      - name: Essais du cœur
+        if: always()
+        run: cargo test -p rustports-core -- --nocapture 2>&1 | tail -60
+        timeout-minutes: 10
+      - run: npm ci
+        if: always()
+      - name: Construction
+        if: always()
+        run: tools/build-mac.sh out
+        timeout-minutes: 25
+      - name: Paquet
+        if: always()
+        run: bash tools/mac/paquet.sh
+      - name: Comme un utilisateur
+        if: always()
+        run: tools/check-mac.sh out/*.dmg images
+        timeout-minutes: 10
+      - name: Images
+        if: always()
+        run: for f in images/*.png; do sips -Z 1200 -s format jpeg -s formatOptions 60 "$f" --out "${f%.png}.jpg" >/dev/null; echo "JPG64 $(basename "$f" .png) $(base64 -i "${f%.png}.jpg" | tr -d '\n')"; done

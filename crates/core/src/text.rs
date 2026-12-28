@@ -43,6 +43,9 @@ pub const STRINGS: &[(&str, &str, &str)] = &[
     ("port.place.right", "à droite", "right"),
     ("port.place.back", "à l’arrière", "back"),
     ("port.place.front", "à l’avant", "front"),
+    ("port.place.top", "en haut", "top"),
+    ("port.place.bottom", "en bas", "bottom"),
+    ("port.place.middle", "au milieu", "middle"),
     ("port.place.left-back", "à gauche, vers l’écran", "left, near the screen"),
     ("port.place.left-front", "à gauche, vers vous", "left, near you"),
     ("port.place.right-back", "à droite, vers l’écran", "right, near the screen"),
@@ -192,8 +195,12 @@ impl Text {
     }
 
     /// Nom d'une prise : « USB‑A 2.0 n°1 », « USB‑C », « HDMI »…
-    pub fn port_label(&self, kind: &str, usb3: bool, n: Option<u32>) -> String {
-        let num = n.map(|n| self.t("port.n", &[("n", n.to_string())])).unwrap_or_default();
+    pub fn port_label(&self, kind: &str, usb3: bool, n: Option<u32>, place: Option<&str>) -> String {
+        let mut num = n.map(|n| self.t("port.n", &[("n", n.to_string())])).unwrap_or_default();
+        // Où elle se trouve, quand le système le dit (Mac) : plus parlant qu'un numéro
+        if let Some(at) = place.map(|p| self.place(p)).filter(|p| !p.is_empty()) {
+            num = format!(" {at}");
+        }
         match kind {
             "usb-c" => format!("USB‑C{num}"),
             "usb-a" => format!("{}{num}", if usb3 { "USB‑A 3" } else { "USB‑A 2.0" }),
@@ -207,8 +214,16 @@ impl Text {
             other => self.t(&format!("port.{other}"), &[]),
         }
     }
+    /// « left-back » → « à gauche, vers l'écran » ; vide si ces mots sont inconnus
+    fn place(&self, at: &str) -> String {
+        let say = |w: &str| {
+            let key = format!("port.place.{w}");
+            Some(self.t(&key, &[])).filter(|t| *t != key)
+        };
+        say(at).unwrap_or_else(|| at.split('-').filter_map(say).collect::<Vec<_>>().join(", "))
+    }
     pub fn port_of(&self, p: &Port) -> String {
-        self.port_label(&p.kind, p.usb3, p.n)
+        self.port_label(&p.kind, p.usb3, p.n, p.place.as_deref())
     }
     /// Prise d'un événement du journal (objet `{type, usb3, n}` ou texte des versions 1.0)
     pub fn event_port(&self, e: &serde_json::Value) -> String {
@@ -218,6 +233,7 @@ impl Text {
                 p.get("type").and_then(|v| v.as_str()).unwrap_or(""),
                 p.get("usb3").and_then(|v| v.as_bool()).unwrap_or(false),
                 p.get("n").and_then(|v| v.as_u64()).map(|n| n as u32),
+                p.get("place").and_then(|v| v.as_str()),
             ),
             _ => String::new(),
         };
@@ -350,9 +366,12 @@ mod tests {
         let en = Text::new(Lang::En);
         assert_eq!((fr.num(9.5, 1), en.num(9.5, 1), fr.num(4.0, 1), fr.num(0.04, 1)), ("9,5".into(), "9.5".into(), "4".into(), "0".into()));
         assert_eq!((fr.rate(480.0), fr.rate(5000.0), en.rate(1.5)), ("480 Mbit/s".into(), "5 Gbit/s".into(), "1.5 Mbit/s".into()));
-        assert_eq!(fr.port_label("usb-a", false, Some(2)), "USB‑A 2.0 n°2");
-        assert_eq!(en.port_label("usb-c", true, Some(1)), "USB‑C #1");
-        assert_eq!(fr.port_label("power", false, None), "Prise d'alimentation");
+        assert_eq!(fr.port_label("usb-a", false, Some(2), None), "USB‑A 2.0 n°2");
+        assert_eq!(en.port_label("usb-c", true, Some(1), None), "USB‑C #1");
+        assert_eq!(fr.port_label("power", false, None, None), "Prise d'alimentation");
+        assert_eq!(fr.port_label("usb-c", true, Some(1), Some("left-back")), "USB‑C à gauche, vers l’écran");
+        assert_eq!(fr.port_label("usb-c", true, Some(3), Some("back-left")), "USB‑C à l’arrière, à gauche");
+        assert_eq!(fr.port_label("usb-c", true, Some(2), Some("???")), "USB‑C n°2");
     }
 
     #[test]

@@ -1,0 +1,5 @@
+# Lu par `cargo audit` (contrôle « Failles connues »).
+[advisories]
+# zbus : la faille est aussi corrigée dans la 5.19.1 du 28/12/2026, que nous employons (« Security » dans son CHANGELOG, et code
+# relu : un champ inconnu y est ignoré). La base de RustSec ne cite encore que la 6.9.0. À retirer dès qu'elle cite la 5.19.1.
+ignore = ["RUSTSEC-2026-0724"]

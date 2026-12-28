@@ -13,8 +13,9 @@ Basé sur [PrimaPorts](https://github.com/SkyFrostYT/PrimaPorts), de [SkyFrostYT
 [![Version](https://img.shields.io/github/package-json/v/WordcraftV/PrimaPortsRust/RustMain?label=version&color=16a35a)](https://github.com/WordcraftV/PrimaPortsRust/releases?q=RustPorts&expanded=true)
 ![Windows 10 / 11](https://img.shields.io/badge/Windows-10%20%2F%2011-0078D4)
 ![Linux](https://img.shields.io/badge/Linux-.deb%20%2F%20.rpm-333333)
+![macOS](https://img.shields.io/badge/macOS-13%20et%20suivants-555555)
 
-### [⬇ Télécharger RustPorts pour Windows ou Linux](https://github.com/WordcraftV/PrimaPortsRust/releases?q=RustPorts&expanded=true)
+### [⬇ Télécharger RustPorts pour Windows, Linux ou Mac](https://github.com/WordcraftV/PrimaPortsRust/releases?q=RustPorts&expanded=true)
 
 </div>
 
@@ -30,8 +31,8 @@ dans le Gestionnaire de périphériques, les paramètres Bluetooth et ceux de l'
 RustPorts rassemble tout dans une seule fenêtre claire : un coup d'œil suffit pour savoir **quelle
 prise est utilisée, par quoi, à quelle vitesse et avec quelle puissance**.
 
-RustPorts est PrimaPorts réécrit en Rust : les mêmes fonctions, avec beaucoup moins de mémoire et de calcul, sous Windows et
-sous Linux. La version d'origine, construite avec Electron et réservée à Windows, garde le nom de PrimaPorts.
+RustPorts est PrimaPorts réécrit en Rust : les mêmes fonctions, avec beaucoup moins de mémoire et de calcul, sous Windows,
+sous Linux et sur Mac. La version d'origine, construite avec Electron et réservée à Windows, garde le nom de PrimaPorts.
 
 ## Fonctionnalités
 
@@ -42,8 +43,8 @@ sous Linux. La version d'origine, construite avec Electron et réservée à Wind
 - **Écrans** : définition, fréquence, entrée utilisée, prise qui le porte et consommation mesurée sur batterie.
 - **Conseils** : RustPorts signale un appareil qui tourne moins vite qu'il ne le pourrait (SSD sur une prise USB 2, hub ou câble trop lent) en proposant une prise libre plus rapide, une prise qui doit fournir plus de courant qu'elle n'en garantit (hub non alimenté chargé de disques), un écran réglé en dessous de sa définition ou de sa fréquence, un chargeur trop faible (la batterie se vide alors que le PC est branché) et un appareil qui se déconnecte sans arrêt (faux contact, câble abîmé, pile faible) : un seul conseil, au lieu d'une pluie de notifications.
 - **Nouveau clavier** : une clé USB piégée peut se faire passer pour un clavier et taper à votre place. RustPorts prévient quand un appareil jamais vu sur ce PC se présente comme un clavier, sans rien bloquer.
-- **Schéma du PC** : placez une fois chaque prise sur le côté du PC où elle se trouve (glisser-déposer ou clavier) ; les prises libres et occupées se repèrent d'un coup d'œil, et les conseils disent « à droite », « à l'arrière »…
-- **Vos appareils** : renommez-les (« Disque photos »), coupez les notifications d'un appareil bavard, éjectez un disque USB en toute sécurité depuis sa fiche ou d'un clic droit sur l'icône près de l'horloge (RustPorts dit quel programme bloque, le cas échéant).
+- **Schéma du PC** : placez une fois chaque prise sur le côté du PC où elle se trouve (glisser-déposer ou clavier) ; les prises libres et occupées se repèrent d'un coup d'œil, et les conseils disent « à droite », « à l'arrière »… Sur un Mac récent, les prises USB‑C se placent toutes seules.
+- **Vos appareils** : renommez-les (« Disque photos »), coupez les notifications d'un appareil bavard, éjectez un disque USB en toute sécurité depuis sa fiche ou d'un clic droit sur l'icône de RustPorts (RustPorts dit quel programme bloque, le cas échéant).
 - **Bluetooth** : seuls les appareils réellement connectés apparaissent, avec leur niveau de batterie quand ils le communiquent.
 - **Alimentation** : puissance tirée du chargeur, recharge de la batterie, consommation du PC mesurée sur batterie, capacité, tension, santé (ce qu'il reste de la capacité d'origine) et cycles de charge de la batterie.
 - **Temps réel** : un appareil apparaît dès qu'on le branche et disparaît dès qu'on le retire. Le journal d'activité garde la trace de chaque branchement, avec recherche, filtre et export.
@@ -104,7 +105,26 @@ sudo dnf install ./RustPorts-*.rpm
   <br><sub>RustPorts dans GNOME, le bureau d'Ubuntu (appareils d'exemple).</sub>
 </div>
 
+## Installation sur Mac
+
+1. Téléchargez **`RustPorts-x.y.z.dmg`** dans la [dernière version](https://github.com/WordcraftV/PrimaPortsRust/releases?q=RustPorts&expanded=true) (pas encore publiée : en attendant, fichier « RustPorts-mac » en bas de la [dernière construction réussie](https://github.com/WordcraftV/PrimaPortsRust/actions/workflows/ci.yml?query=branch%3ARustMain+is%3Asuccess), avec un compte GitHub).
+2. Ouvrez-le, puis glissez **RustPorts** dans le dossier **Applications**.
+3. Ouvrez RustPorts depuis ce dossier. La première fois, macOS le bloque : l'application n'est pas enregistrée chez Apple, ce qui demande un compte payant. Cliquez sur **Terminé**, puis allez dans **Réglages Système** → **Confidentialité et sécurité** et, tout en bas, cliquez sur **Ouvrir quand même** (ce bouton n'apparaît que dans l'heure qui suit). macOS ne le redemandera plus pour cette version.
+
+**Configuration requise :** macOS 13 (Ventura) ou plus récent, puce Apple ou Intel. Aucun mot de passe administrateur n'est nécessaire pour l'utiliser.
+
+**Autorisations :** macOS vous demandera si RustPorts peut envoyer des notifications. Aucune n'est nécessaire pour voir vos appareils.
+
+**Désinstaller :** quittez RustPorts, puis mettez-le à la corbeille. Pour effacer aussi vos réglages, supprimez `RustPorts` dans `~/Library/Application Support`, `io.github.wordcraftv.rustports` dans `~/Library/WebKit` et `~/Library/Caches`, et `io.github.wordcraftv.rustports.plist` dans `~/Library/LaunchAgents`.
+
+<div align="center">
+  <img src="docs/screenshot-mac.jpg" alt="RustPorts sur un MacBook Air : prises USB‑C à gauche, MagSafe, écran, SSD, consommation du Mac" width="88%">
+  <br><sub>RustPorts sur un MacBook Air (appareils d'exemple).</sub>
+</div>
+
 ## Utilisation
+
+Sur Mac, la touche `⌘` remplace `Ctrl`, et l'icône de RustPorts est dans la barre des menus, en haut de l'écran.
 
 | Action | Comment |
 | --- | --- |
@@ -119,15 +139,15 @@ sudo dnf install ./RustPorts-*.rpm
 | Notifications, conseils, sécurité, raccourci, démarrage | Menu **…** → *Paramètres* (ou `Ctrl ,`) |
 | Exporter | Menu **…** en haut à droite |
 | Réanalyser · Rechercher · Zoom | `F5` · `Ctrl K` · `Ctrl +` / `Ctrl -` / `Ctrl 0` |
-| Quitter vraiment | Clic droit sur l'icône près de l'horloge → *Quitter* (sous Linux, aussi menu **…** → *Quitter RustPorts*) |
+| Quitter vraiment | Clic droit sur l'icône près de l'horloge → *Quitter* (sous Linux, aussi menu **…** → *Quitter RustPorts* ; sur Mac, `⌘Q`) |
 
 ## Vie privée
 
-RustPorts fonctionne **entièrement hors ligne** : aucune connexion Internet, aucune télémétrie, aucun compte. WebView2, le composant de Windows qui affiche sa fenêtre, contacterait Microsoft de lui-même : RustPorts le règle pour qu'il ne trouve aucun serveur. Un contrôle automatique vérifie, à chaque version, que rien ne sort du PC, sous Windows comme sous Linux.
+RustPorts fonctionne **entièrement hors ligne** : aucune connexion Internet, aucune télémétrie, aucun compte. WebView2, le composant de Windows qui affiche sa fenêtre, contacterait Microsoft de lui-même : RustPorts le règle pour qu'il ne trouve aucun serveur. Un contrôle automatique vérifie, à chaque version, que rien ne sort de l'ordinateur, sous Windows, sous Linux et sur Mac.
 
-**Wi‑Fi** : Windows 11 (24H2 et suivants) réserve le nom du réseau et le signal aux applications autorisées à utiliser la localisation. RustPorts ne les demande que si vous cliquez sur « Afficher le nom et le signal » dans la fiche du Wi‑Fi, et ne lit jamais votre position. Linux n'impose rien de tel.
+**Wi‑Fi** : Windows 11 (24H2 et suivants) réserve le nom du réseau et le signal aux applications autorisées à utiliser la localisation. RustPorts ne les demande que si vous cliquez sur « Afficher le nom et le signal » dans la fiche du Wi‑Fi, et ne lit jamais votre position. Un Mac fait de même pour le nom du réseau, mais donne le signal. Linux n'impose rien de tel.
 
-Le journal et les réglages restent sur votre PC, dans `%APPDATA%\RustPorts` (Windows) ou `~/.config/RustPorts` (Linux, dossier que vous seul pouvez lire). Sous Windows, au premier lancement, ils sont repris de PrimaPorts s'il a servi sur ce PC ; **Effacer** l'activité efface aussi, dans son dossier, ce qui a été repris.
+Le journal et les réglages restent sur votre PC, dans `%APPDATA%\RustPorts` (Windows), `~/.config/RustPorts` (Linux) ou `~/Library/Application Support/RustPorts` (Mac). Sous Linux et sur Mac, vous seul pouvez lire ce dossier. Sous Windows, au premier lancement, ils sont repris de PrimaPorts s'il a servi sur ce PC ; **Effacer** l'activité efface aussi, dans son dossier, ce qui a été repris.
 
 **Un problème à signaler ?** Le menu **…** → **Fichier de diagnostic** enregistre le journal technique de RustPorts (plantages, erreurs, durées) et l'état du PC. Il est toujours anonyme (votre nom d'utilisateur et celui du PC y sont masqués) et rien n'est envoyé : c'est vous qui le joignez.
 
@@ -137,8 +157,9 @@ Avant de partager un export sur un forum, cochez **Exports anonymes** dans le me
 
 - **Tout en Rust, sans PowerShell ni WMI.** La liste des périphériques est lue auprès de Windows (SetupAPI) en un seul passage ; les prises USB, leur type, la vitesse négociée et la puissance déclarée sont lues auprès des contrôleurs USB, comme le fait l'outil USBView de Microsoft ; les écrans par l'API d'affichage de Windows et leur EDID ; la batterie, le réseau et les disques par leurs pilotes.
 - **Sous Linux, tout vient du noyau** : `/sys` pour les prises, les appareils, les prises USB‑C, les écrans et la batterie ; la carte graphique pour l'affichage en cours, la carte son pour les prises jack, le pilote Wi‑Fi pour le réseau. Deux services du bureau complètent : BlueZ (Bluetooth) et UDisks (éjection).
+- **Sur Mac, tout vient du registre d'Apple** (IOKit), où macOS décrit chaque prise, chaque appareil et la batterie ; CoreGraphics donne l'affichage en cours, CoreAudio les casques, SystemConfiguration le réseau, DiskArbitration l'éjection.
 - **Rien ne tourne pour rien.** Le système prévient RustPorts à chaque branchement, passage secteur / batterie, câble réseau ou prise jack ; l'analyse n'est relancée qu'à ce moment-là (plus un contrôle de sécurité toutes les 30 s fenêtre ouverte, toutes les 5 min sinon).
-- **Fenêtre fermée, mémoire rendue.** La fenêtre (moteur web WebView2 ou WebKitGTK) est détruite 30 s après avoir été cachée et recréée à la réouverture : il ne reste qu'un petit programme près de l'horloge.
+- **Fenêtre fermée, mémoire rendue.** La fenêtre (moteur web WebView2 ou WebKit) est détruite 30 s après avoir été cachée et recréée à la réouverture : il ne reste qu'un petit programme près de l'horloge.
 - **Bibliothèques de Windows seulement.** Une fausse bibliothèque système déposée à côté de la version portable, dans Téléchargements par exemple, n'est jamais chargée.
 - L'application est construite avec [Tauri 2](https://tauri.app) ; l'interface (HTML, CSS, JavaScript) est intégrée au programme.
 
@@ -150,6 +171,10 @@ Avant de partager un export sur un forum, cochez **Exports anonymes** dans le me
 - Seules les prises USB sont connues à l'avance. Une prise HDMI, jack ou Ethernet n'apparaît que lorsqu'elle sert.
 - Les composants reliés en USB à l'intérieur du PC (éclairage, son et Bluetooth de la carte mère, refroidissement, alimentation) ne sont pas affichés. Un appareil qui se ferait passer pour l'un d'eux reste visible dès qu'il sait taper, stocker ou accéder au réseau.
 - Avec un adaptateur USB‑C vers HDMI, le système indique souvent « DisplayPort ».
+- **Mac à puce Apple** : macOS donne la prise exacte de chaque appareil et, sur les portables, son côté. Il donne aussi la puissance du chargeur et la consommation du Mac, même sur secteur. Ces informations ne sont pas documentées par Apple : une mise à jour de macOS peut les changer.
+- **Mac Intel** : macOS n'y nomme pas les prises. RustPorts montre celles qui sont occupées, sans dire où elles sont ni par laquelle passe l'image d'un écran USB‑C (vous pouvez l'indiquer dans sa fiche).
+- **Bluetooth sur Mac** : claviers, souris, manettes, casques et enceintes connectés, sans rien vous demander. Les autres appareils (téléphone, montre) et la batterie des AirPods demanderaient une autorisation : ils n'apparaissent pas.
+- **Puissance des appareils USB sur Mac** : macOS ne donne pas toujours ce qu'un appareil demande ; rien n'est alors affiché.
 - **Linux et la forme des prises** : le noyau ne distingue une prise USB‑C d'une USB‑A que si le PC a un contrôleur USB‑C qui le lui dit, comme la plupart des portables récents. Sinon, RustPorts écrit seulement « USB 3 » ou « USB 2.0 ». Si le fabricant n'a pas décrit les prises du PC, seules celles qui sont occupées apparaissent.
 - **Linux et les écrans USB‑C** : sur ces mêmes portables, Linux dit souvent par quelle prise passe l'image ; RustPorts l'affiche alors directement, sans rien vous demander.
 - **Linux et NVIDIA** : avec le pilote NVIDIA, les écrans n'apparaissent que si son option `modeset` est active, ce qui est le cas des versions récentes.
@@ -178,7 +203,7 @@ npm install
 npm run dev
 ```
 
-Pour produire l'installeur (`target/release/bundle/nsis/`) et le programme seul (`target/release/RustPorts.exe`, utilisable comme version portable) sous Windows, ou les paquets (`target/release/bundle/deb/` et `rpm/`) sous Linux :
+Pour produire l'installeur (`target/release/bundle/nsis/`) et le programme seul (`target/release/RustPorts.exe`, utilisable comme version portable) sous Windows, ou les paquets (`target/release/bundle/deb/` et `rpm/`) sous Linux, ou l'image disque (`target/release/bundle/dmg/`) sur Mac, avec les outils de développement d'Apple (`xcode-select --install`) :
 
 ```bash
 npm run build
@@ -197,19 +222,20 @@ Outils :
 - `cargo run --release -p rustports-core --bin rustports-collect` affiche l'instantané du PC en JSON (`--bench 30` : vitesse de la collecte) ;
 - `tools\compare.ps1` compare, sur votre PC, le collecteur Rust à l'ancien collecteur PowerShell ;
 - `tools\measure.ps1 -Exe <programme>` mesure la mémoire et le processeur utilisés, fenêtre cachée puis ouverte ;
-- `tools/check-linux.py` essaie la version Linux comme un utilisateur : dans un PC virtuel, il branche un clavier, une clé USB et un chargeur, éjecte la clé, et vérifie que rien ne sort sur le réseau.
+- `tools/check-linux.py` essaie la version Linux comme un utilisateur : dans un PC virtuel, il branche un clavier, une clé USB et un chargeur, éjecte la clé, et vérifie que rien ne sort sur le réseau ;
+- `tools/build-mac.sh` construit l'image disque du Mac, pour les puces Apple et Intel ; `tools/check-mac.sh` l'installe et l'essaie.
 
-À chaque envoi sur GitHub, l'intégration continue (`.github/workflows/ci.yml`) lance les tests et le collecteur sous Windows et Linux, puis construit l'installeur, la version portable et les paquets (téléchargeables dans l'onglet *Actions*). Le workflow `bench.yml` mesure côte à côte la consommation de la version 1.3.0 (Electron) et de la version Rust.
+À chaque envoi sur GitHub, l'intégration continue (`.github/workflows/ci.yml`) lance les tests et le collecteur sous Windows, Linux et macOS, puis construit l'installeur, la version portable, les paquets et l'image disque (téléchargeables dans l'onglet *Actions*). Le workflow `bench.yml` mesure côte à côte la consommation de la version 1.3.0 (Electron) et de la version Rust.
 
-**Publier une version** : mettre à jour `version` dans `package.json` (et `Cargo.toml`), puis sur GitHub *Releases* → *Draft a new release*, créer un tag qui contient ce numéro (ex. `v2.0.0`) et publier. Le workflow `.github/workflows/release.yml` construit l'application depuis ce tag et ajoute à la release l'installeur, la version portable, les paquets Linux et leurs empreintes SHA‑256. Pour une release déjà publiée : *Actions* → *Release* → *Run workflow*.
+**Publier une version** : mettre à jour `version` dans `package.json` (et `Cargo.toml`), puis sur GitHub *Releases* → *Draft a new release*, créer un tag qui contient ce numéro (ex. `v2.0.0`) et publier. Le workflow `.github/workflows/release.yml` construit l'application depuis ce tag et ajoute à la release l'installeur, la version portable, les paquets Linux, l'image disque du Mac et leurs empreintes SHA‑256. Pour une release déjà publiée : *Actions* → *Release* → *Run workflow*.
 
 | Dossier / fichier | Rôle |
 | --- | --- |
-| `crates/core/` | Cœur en Rust : collecte native (`collect/` pour Windows, `linux/` pour Linux), surveillance (`watch.rs`), prises et conseils (`ports.rs`), ce qui demande plusieurs relevés (`alerts.rs` : chargeur, déconnexions, claviers), réglages et journal (`engine.rs`), journal de diagnostic (`log.rs`), textes des notifications (`text.rs`). |
+| `crates/core/` | Cœur en Rust : collecte native (`collect/` pour Windows, `linux/` pour Linux, `mac/` pour le Mac), surveillance (`watch.rs`), prises et conseils (`ports.rs`), ce qui demande plusieurs relevés (`alerts.rs` : chargeur, déconnexions, claviers), réglages et journal (`engine.rs`), journal de diagnostic (`log.rs`), textes des notifications (`text.rs`). |
 | `src-tauri/` | Application Tauri : icône près de l'horloge, fenêtre, notifications, raccourci global, démarrage avec la session, commandes appelées par l'interface. `os/` et `tray/` : ce qui change d'un système à l'autre. |
 | `ui/` | Interface (HTML, CSS, JavaScript) ; `ui/bridge.js` la relie au programme Rust, `ui/i18n.js` contient les textes français et anglais. |
 | `ui/privacy.js` | Exports anonymes. |
 | `ui/style.js` | Personnalisation : styles prêts à l'emploi, couleurs, ambiances, packs d'icônes et de logos. |
 | `test/` | Tests de l'interface (`npm test`, `npm run test:ui`). |
-| `tools/` | Comparaison avec l'ancien collecteur PowerShell (`legacy-collector/`), mesures de consommation, contrôle de la version portable et de la version Linux (CI). |
-| `build/` | Script qui génère les icônes (`python build/make-icons.py`). |
+| `tools/` | Comparaison avec l'ancien collecteur PowerShell (`legacy-collector/`), mesures de consommation, contrôle de la version portable, de la version Linux et de la version Mac (CI). |
+| `build/` | Scripts qui dessinent les icônes (`python build/make-icons.py`) et la fenêtre d'installation du Mac (`node build/make-dmg.js`). |

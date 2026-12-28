@@ -1,5 +1,12 @@
 # Journal des changements
 
+## 2.8.0 — RustPorts arrive sur Mac
+
+- **Version Mac** : un seul fichier `.dmg`, pour les puces Apple et Intel, à partir de macOS 13. Mêmes fonctions et même interface que sous Windows et Linux, avec les usages du Mac : boutons rouge, jaune et vert, icône dans la barre des menus, menus et raccourcis ⌘, présence dans le Dock seulement quand la fenêtre est ouverte. Aucun mot de passe administrateur, aucune autorisation à donner pour voir ses appareils.
+- **Ce que le Mac dit en plus** (puces Apple) : la prise exacte de chaque appareil et son côté (« à gauche, vers l'écran »), celle par où passe l'image d'un écran USB‑C, MagSafe, HDMI et carte SD, la puissance et le nom du chargeur, et la consommation réelle du Mac, même sur secteur. Le schéma se remplit tout seul. Une prise USB‑C qui n'est qu'en USB 2 (MacBook Neo) est signalée comme telle.
+- **Un écran en USB‑C n'est plus jamais affiché « DisplayPort »** sur Mac, même quand macOS ne dit pas par quelle prise passe l'image (Mac Intel).
+- **Linux** : un composant de communication avec le bureau (`zbus`) est mis à jour. Un autre programme pouvait couper RustPorts des services du bureau, donc de son icône et de ses notifications (RUSTSEC‑2026‑0724).
+
 ## 2.7.1 — Plus juste sur les PC fixes
 
 - **Pas de chargeur sur un PC fixe** (Windows et Linux) : RustPorts parle d'« Alimentation secteur ». Avec un onduleur USB, le panneau Alimentation ne demande plus la puissance du chargeur ni de le débrancher, et un onduleur qui se teste ne passe plus pour un chargeur trop faible.

@@ -125,7 +125,7 @@
       'dock.empty': 'Rien de branché dessus', 'dock.noPort': 'Prise Thunderbolt du PC',
       'port.magsafe': 'MagSafe', 'port.sd': 'Carte SD', 'name.sdCard': 'Carte SD', 'name.disk': 'Disque externe',
       'name.virtualDisplay': 'Écran sans fil (AirPlay, Sidecar)', 'port.place.left': 'à gauche', 'port.place.right': 'à droite', 'port.place.back': 'à l’arrière',
-      'port.place.front': 'à l’avant', 'port.place.left-back': 'à gauche, vers l’écran', 'port.place.left-front': 'à gauche, vers vous', 'port.place.right-back': 'à droite, vers l’écran',
+      'port.place.front': 'à l’avant', 'port.place.top': 'en haut', 'port.place.bottom': 'en bas', 'port.place.middle': 'au milieu', 'port.place.left-back': 'à gauche, vers l’écran', 'port.place.left-front': 'à gauche, vers vous', 'port.place.right-back': 'à droite, vers l’écran',
       'port.place.right-front': 'à droite, vers vous', 'mac.about': 'À propos de {product}', 'mac.settings': 'Réglages…', 'mac.hide': 'Masquer {product}',
       'mac.hideOthers': 'Masquer les autres', 'mac.showAll': 'Tout afficher', 'mac.quit': 'Quitter {product}', 'mac.edit': 'Édition',
       'mac.undo': 'Annuler', 'mac.redo': 'Rétablir', 'mac.cut': 'Couper', 'mac.copy': 'Copier',
@@ -337,7 +337,7 @@
       'dock.empty': 'Nothing plugged in', 'dock.noPort': 'PC Thunderbolt port',
       'port.magsafe': 'MagSafe', 'port.sd': 'SD card', 'name.sdCard': 'SD card', 'name.disk': 'External drive',
       'name.virtualDisplay': 'Wireless display (AirPlay, Sidecar)', 'port.place.left': 'left', 'port.place.right': 'right', 'port.place.back': 'back',
-      'port.place.front': 'front', 'port.place.left-back': 'left, near the screen', 'port.place.left-front': 'left, near you', 'port.place.right-back': 'right, near the screen',
+      'port.place.front': 'front', 'port.place.top': 'top', 'port.place.bottom': 'bottom', 'port.place.middle': 'middle', 'port.place.left-back': 'left, near the screen', 'port.place.left-front': 'left, near you', 'port.place.right-back': 'right, near the screen',
       'port.place.right-front': 'right, near you', 'mac.about': 'About {product}', 'mac.settings': 'Settings…', 'mac.hide': 'Hide {product}',
       'mac.hideOthers': 'Hide Others', 'mac.showAll': 'Show All', 'mac.quit': 'Quit {product}', 'mac.edit': 'Edit',
       'mac.undo': 'Undo', 'mac.redo': 'Redo', 'mac.cut': 'Cut', 'mac.copy': 'Copy',
@@ -472,8 +472,8 @@
     // Où se trouve une prise, quand le système le dit (Mac) : « à gauche, vers l’écran »
     const place = p => {
       if (!p.place) return '';
-      const key = 'port.place.' + p.place, text = t(key);
-      return text !== key ? text : '';
+      const say = x => { const key = 'port.place.' + x, text = t(key); return text !== key ? text : ''; };
+      return say(p.place) || p.place.split('-').map(say).filter(Boolean).join(', ');   // « back-left » : « à l’arrière, à gauche »
     };
     // Nom d'une prise : « USB‑A 2.0 n°1 », « USB‑C », « HDMI », « Jack 3,5 mm »…
     function portLabel(p) {

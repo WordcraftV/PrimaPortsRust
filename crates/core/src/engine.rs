@@ -744,7 +744,10 @@ pub fn diff(prev: &Snapshot, next: &Snapshot) -> Vec<Value> {
     ports.extend(next.ports.iter().map(|p| (p.id.as_str(), p)));
     let ev = |kind: &str, d: &crate::model::Device| {
         let port = match d.port_ref.as_deref().and_then(|r| ports.get(r)) {
-            Some(p) => json!({ "type": p.kind, "usb3": p.usb3, "n": p.n }),
+            Some(p) => match &p.place {
+                None => json!({ "type": p.kind, "usb3": p.usb3, "n": p.n }),
+                Some(place) => json!({ "type": p.kind, "usb3": p.usb3, "n": p.n, "place": place }),
+            },
             None => match &d.port_type {
                 Some(t) => json!({ "type": t }),
                 None => Value::Null,

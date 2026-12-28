@@ -455,9 +455,9 @@ fn find_ports(usb: &Topology, sockets: &[Socket]) -> (Vec<Port>, HashMap<u64, us
             Kind::SdCard => "sd",
             Kind::Other => continue,
         };
-        let mut p = Port::new(format!("mac|{}", s.name), kind, s.is_usb());
+        let mut p = Port::new(format!("mac|{}", s.name), kind, s.usb3());
         p.thunderbolt = s.thunderbolt();
-        p.ss_plus = s.is_usb();
+        p.ss_plus = s.usb3() && s.kind == Kind::UsbC;
         p.place = s.place.clone();
         socket_port[i] = Some(ports.len());
         ports.push(p);
@@ -566,13 +566,14 @@ fn screens(shown: &[Shown], r: &Registry, sockets: &[Socket]) -> Vec<Screen> {
 /// Appareils Bluetooth connectés : claviers, souris et manettes (registre), casques et enceintes (son)
 fn bluetooth(r: &Registry, sounds: &[Sound]) -> Vec<Device> {
     let mut out: Vec<Device> = Vec::new();
-    let mut seen: Vec<String> = Vec::new();
+    let mut seen: Vec<(String, String)> = Vec::new();
     let mut add = |address: String, name: String, category: &str, low_energy: bool, battery: Option<i64>| {
-        let key = if address.is_empty() { name.clone() } else { address.clone() };
-        if key.is_empty() || seen.contains(&key) {
+        // Le même casque est vu par ses touches et par ses sorties audio ; l'adresse manque parfois d'un côté
+        let known = |(a, n): &(String, String)| if a.is_empty() || address.is_empty() { *n == name } else { *a == address };
+        if address.is_empty() && name.is_empty() || seen.iter().any(known) {
             return;
         }
-        seen.push(key.clone());
+        seen.push((address.clone(), name.clone()));
         let raw = if address.is_empty() { fingerprint(&name).to_uppercase() } else { address.replace(':', "") };
         let mut d = Device::new(format!("{}\\DEV_{raw}", if low_energy { "BTHLE" } else { "BTHENUM" }), category, name, if low_energy { "bluetooth-le" } else { "bluetooth" });
         d.tags = vec!["bluetooth".into()];

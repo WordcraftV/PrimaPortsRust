@@ -133,9 +133,16 @@ impl Socket {
     pub fn is_usb(&self) -> bool {
         matches!(self.kind, Kind::UsbC | Kind::UsbA)
     }
-    /// Débit que la prise promet : Thunderbolt et USB4 passent par « CIO »
+    fn carries(&self, what: &str) -> bool {
+        self.supported.iter().any(|t| t == what)
+    }
+    /// Thunderbolt et USB4 passent par « CIO »
     pub fn thunderbolt(&self) -> bool {
-        self.supported.iter().any(|t| t == "CIO")
+        self.carries("CIO")
+    }
+    /// Une des prises USB‑C du MacBook Neo, pareille à l'autre, n'est qu'en USB 2
+    pub fn usb3(&self) -> bool {
+        self.is_usb() && (self.supported.is_empty() || self.carries("USB3") || self.carries("CIO"))
     }
     pub fn json(&self) -> Value {
         json!({ "name": self.name, "place": self.place, "connected": self.connected, "supported": self.supported, "active": self.active, "video": self.video.len(), "chargerW": self.charger_w })

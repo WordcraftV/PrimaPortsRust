@@ -60,7 +60,8 @@ fn main() {
     let builder = builder.plugin(tauri_plugin_notification::init());
     #[cfg(target_os = "macos")] // notre menu, traduit, à la place de celui de Tauri
     let builder = builder.enable_macos_default_menu(false);
-    builder
+    #[cfg_attr(not(target_os = "macos"), allow(unused_mut))]
+    let mut app = builder
         .plugin(tauri_plugin_dialog::init())
         .setup(move |app| {
             log::write(&format!("démarrage {} · {}{}", app.package_info().version, os::version(), if start_hidden { " · caché" } else { "" }));
@@ -83,10 +84,7 @@ fn main() {
             shared.apply_lang();
             app.manage(shared.clone());
             #[cfg(target_os = "macos")]
-            {
-                os::in_dock(app.handle(), !start_hidden);
-                menu::create(app.handle());
-            }
+            menu::create(app.handle());
             tray::create(app.handle())?;
             commands::restore_shortcut(app.handle());
             shared.worker.refresh();
@@ -122,25 +120,30 @@ fn main() {
             commands::quit,
         ])
         .build(context)
-        .expect("RustPorts n'a pas pu démarrer")
-        .run(|app, event| {
-            // Clic dans le Dock, ou application relancée depuis le Finder
-            #[cfg(target_os = "macos")]
-            if let RunEvent::Reopen { .. } = event {
-                window::show(app);
+        .expect("RustPorts n'a pas pu démarrer");
+    // Lancé à l'ouverture de session : jamais dans le Dock, même un instant
+    #[cfg(target_os = "macos")]
+    if start_hidden {
+        app.set_activation_policy(tauri::ActivationPolicy::Accessory);
+    }
+    app.run(|app, event| {
+        // Clic dans le Dock, ou application relancée depuis le Finder
+        #[cfg(target_os = "macos")]
+        if let RunEvent::Reopen { .. } = event {
+            window::show(app);
+        }
+        if let RunEvent::Exit = event {
+            if let Some(s) = app.try_state::<SharedState>() {
+                s.engine.lock().unwrap().close();
             }
-            if let RunEvent::Exit = event {
-                if let Some(s) = app.try_state::<SharedState>() {
-                    s.engine.lock().unwrap().close();
-                }
-                log::stop();
+            log::stop();
+        }
+        // Toutes les fenêtres fermées (ou détruites pour libérer la mémoire) : RustPorts reste près de l'horloge
+        if let RunEvent::ExitRequested { api, code, .. } = event {
+            let quitting = app.try_state::<SharedState>().is_some_and(|s| s.quitting.load(Ordering::SeqCst));
+            if code.is_none() && !quitting {
+                api.prevent_exit();
             }
-            // Toutes les fenêtres fermées (ou détruites pour libérer la mémoire) : RustPorts reste près de l'horloge
-            if let RunEvent::ExitRequested { api, code, .. } = event {
-                let quitting = app.try_state::<SharedState>().is_some_and(|s| s.quitting.load(Ordering::SeqCst));
-                if code.is_none() && !quitting {
-                    api.prevent_exit();
-                }
-            }
-        });
+        }
+    });
 }

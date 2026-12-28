@@ -631,7 +631,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "d045de693cb712d0b22c6a64be5b953f67b3ce00ab5ad3dd5d8b441886ab8e1a"
 dependencies = [
  "quote",
- "syn 3.0.10",
+ "syn 2.0.119",
 ]
 
 [[package]]
@@ -958,12 +958,11 @@ dependencies = [
 
 [[package]]
 name = "field-offset"
-version = "0.3.6"
+version = "0.3.8"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "38e2275cc4e4fc009b0669731a1e5ab7ebf11f469eaede2bab9309a5b4d6057f"
+checksum = "ad8997c5852f91b33ca373ba3682ce7bb3f17e42f92b801a138cd9ecec0b596c"
 dependencies = [
  "memoffset",
- "rustc_version",
 ]
 
 [[package]]
@@ -2951,7 +2950,7 @@ dependencies = [
 
 [[package]]
 name = "rustports"
-version = "2.7.1"
+version = "2.8.0"
 dependencies = [
  "block2",
  "ksni",
@@ -2975,7 +2974,7 @@ dependencies = [
 
 [[package]]
 name = "rustports-core"
-version = "2.7.1"
+version = "2.8.0"
 dependencies = [
  "libc",
  "objc2",
@@ -2988,7 +2987,7 @@ dependencies = [
 
 [[package]]
 name = "rustports-tray-native"
-version = "2.7.1"
+version = "2.8.0"
 dependencies = [
  "tauri",
 ]

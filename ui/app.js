@@ -602,7 +602,7 @@ function renderPower(p) {
     !fixed && !desktop && [t('power.charger'), p.onAC ? chargerRow : `${t('power.unplugged')}${p.chargerW ? ' · ' + t('power.chargerMax', { w: num(p.chargerW, 0) }) : ''}`],
     p.onAC && !fixed && [t('power.rechargeRow'), charge ? `${num(charge)} W` : p.drainW ? t('power.draining', { w: num(p.drainW) }) : t('power.idle')],
     live ? [t('power.pcNow'), `${num(live)} W<small>${esc(t('power.measuredNow'))}</small>`] : p.onAC && !fixed && [t('power.pcRow'), pc ? `≈ ${num(pc)} W<small>${esc(t('power.measuredOn', { when }))}</small>` : t('power.notMeasured')],
-    [t('power.usbRow'), `${num(p.usbW || 0)} W`],
+    (p.usbW || os !== 'macos') && [t('power.usbRow'), `${num(p.usbW || 0)} W`],   // un Mac ne dit pas toujours ce que demande un appareil
   ].filter(Boolean);
 
   const pct = Math.max(0, Math.min(100, Number(p.batteryPercent) || 0));

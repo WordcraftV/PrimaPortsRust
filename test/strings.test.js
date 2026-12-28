@@ -41,6 +41,7 @@ test('sur Mac, aucun texte ne parle de Windows ni de PC', () => {
   }
   assert.equal(I18N.create('fr', 'macos').portLabel({ type: 'usb-c', n: 1, place: 'left-back' }), 'USB‑C à gauche, vers l’écran');
   assert.equal(I18N.create('fr', 'macos').portLabel({ type: 'usb-c', n: 2, place: 'inconnu' }), 'USB‑C n°2');
+  assert.equal(I18N.create('fr', 'macos').portLabel({ type: 'usb-c', n: 3, place: 'back-left' }), 'USB‑C à l’arrière, à gauche');
 });
 
 test('le nom de l’application est le même partout', () => {

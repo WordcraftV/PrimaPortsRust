@@ -200,7 +200,8 @@ mod real {
         let mut on = on.into_iter();
         found.retain(|_| on.next() == Some(true));
         let counted = counters();
-        let radio = if found.iter().any(|l| l.kind == NetKind::Wifi) { wifi() } else { vec![] };
+        // Fenêtre fermée, personne ne regarde ces détails : ils ne sont pas lus
+        let radio = if WIFI_WANTED.load(Ordering::Relaxed) && found.iter().any(|l| l.kind == NetKind::Wifi) { wifi() } else { vec![] };
         for l in &mut found {
             l.wifi = radio.iter().find(|(n, _)| *n == l.name).map(|(_, w)| w.clone());
             l.mbps = match &l.wifi {
@@ -208,9 +209,6 @@ mod real {
                 None if l.kind == NetKind::Wifi => 0.0,
                 None => counted.iter().find(|c| c.0 == l.name).map_or(0.0, |c| c.3 as f64 / 1e6),
             };
-            if !WIFI_WANTED.load(Ordering::Relaxed) {
-                l.wifi = None; // fenêtre fermée, personne ne regarde ces détails
-            }
         }
         *KNOWN.lock().unwrap_or_else(|e| e.into_inner()) = found.iter().map(|l| (l.name.clone(), l.kind)).collect();
         found

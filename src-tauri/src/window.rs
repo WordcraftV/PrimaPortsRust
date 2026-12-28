@@ -142,6 +142,22 @@ fn note_minimized(app: &AppHandle, w: &WebviewWindow) {
         }
     }
 }
+/// Un Mac n'annonce pas qu'une fenêtre est rangée dans le Dock, seulement qu'elle n'est plus active : on regarde juste après
+fn check_minimized(_app: &AppHandle) {
+    #[cfg(target_os = "macos")]
+    {
+        let app = _app.clone();
+        std::thread::spawn(move || {
+            std::thread::sleep(Duration::from_millis(900));
+            let handle = app.clone();
+            let _ = app.run_on_main_thread(move || {
+                if let Some(w) = get(&handle) {
+                    note_minimized(&handle, &w);
+                }
+            });
+        });
+    }
+}
 fn note_fullscreen(app: &AppHandle, w: &WebviewWindow) {
     let Some(s) = state(app) else { return };
     let now = w.is_fullscreen().unwrap_or(false);
@@ -336,7 +352,10 @@ fn create(app: &AppHandle, attempt: u32) {
             if let Some(s) = state(&handle) {
                 *s.window.last_blur.lock().unwrap() = Some(Instant::now());
             }
+            check_minimized(&handle);
         }
+        #[cfg(target_os = "macos")]
+        WindowEvent::Focused(true) => check_minimized(&handle),
         WindowEvent::Destroyed => {
             if let Some(s) = state(&handle) {
                 s.window.visible.store(false, Ordering::SeqCst);

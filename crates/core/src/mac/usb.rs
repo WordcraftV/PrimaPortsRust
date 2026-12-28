@@ -68,7 +68,10 @@ pub struct Usb {
     pub product: Option<String>,
     pub maker: Option<String>,
     pub serial: Option<String>,
+    /// Monté dans le Mac, selon Apple
     pub built_in: bool,
+    /// Impossible à débrancher, selon le hub qui le porte : aussi vrai de la carte réseau d'une station d'accueil
+    pub fixed: bool,
     pub interfaces: Vec<Interface>,
     /// Ce qu'il sait envoyer, selon la norme HID : (page, usage)
     pub inputs: Vec<(i64, i64)>,
@@ -207,7 +210,12 @@ impl Topology {
     pub fn is_external(&self, d: &Usb) -> bool {
         let Some(lane) = self.lane(d) else { return false };
         // Clavier, webcam et capteurs des Mac à puce T2 sont reliés par un contrôleur USB qui n'existe pas vraiment
-        lane.external || !(self.chain(d).iter().any(|x| x.built_in) || lane.connector == Connector::Inside || lane.controller_name.contains("VHCI"))
+        if lane.external || lane.controller_name.contains("VHCI") {
+            return lane.external;
+        }
+        // Du Mac vers l'appareil : ce qui est branché sur un hub du dehors est dehors ; sur un hub du dedans, ce qui se débranche
+        let chain = self.chain(d);
+        chain.iter().rev().fold(None, |hub: Option<bool>, x| Some(!x.built_in && (hub == Some(true) || !x.fixed && (hub.is_some() || lane.connector != Connector::Inside)))).unwrap_or(false)
     }
     /// Appareil USB qui porte cet élément (disque, carte réseau…)
     pub fn owner(&self, r: &Registry, n: &Node) -> Option<&Usb> {
@@ -289,7 +297,8 @@ fn device(n: &Node) -> Usb {
         product: p.first(&["USB Product Name", "kUSBProductString"]),
         maker: p.first(&["USB Vendor Name", "kUSBVendorString"]),
         serial: p.first(&["USB Serial Number", "kUSBSerialNumberString"]),
-        built_in: p.yes("Built-In") || p.yes("non-removable"),
+        built_in: p.yes("Built-In"),
+        fixed: p.yes("non-removable"),
         ..Default::default()
     }
 }
