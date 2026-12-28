@@ -8,7 +8,7 @@ use objc2::rc::Retained;
 use objc2::runtime::{AnyClass, AnyObject, Bool, NSObject, NSObjectProtocol, ProtocolObject};
 use objc2::{define_class, msg_send, AnyThread, MainThreadMarker};
 use objc2_app_kit::{NSApplication, NSBackingStoreType, NSImage, NSWindow, NSWindowButton, NSWindowStyleMask};
-use objc2_foundation::{NSBundle, NSData, NSError, NSLocale, NSPoint, NSRect, NSSize, NSString, NSURL, NSUUID};
+use objc2_foundation::{NSBundle, NSData, NSError, NSLocale, NSPoint, NSRect, NSSize, NSString, NSURL, NSUUID, NSUserDefaults};
 use objc2_user_notifications::{
     UNAuthorizationOptions, UNAuthorizationStatus, UNMutableNotificationContent, UNNotification, UNNotificationPresentationOptions, UNNotificationRequest, UNNotificationResponse, UNNotificationSettings, UNNotificationSound,
     UNUserNotificationCenter, UNUserNotificationCenterDelegate,
@@ -17,7 +17,7 @@ use rustports_core::{log, PRODUCT};
 use std::cell::RefCell;
 use std::path::{Path, PathBuf};
 use std::ptr::NonNull;
-use std::sync::{Arc, Mutex, Once, OnceLock};
+use std::sync::{Mutex, Once, OnceLock};
 use std::time::{Duration, Instant};
 use tauri::{ActivationPolicy, AppHandle, Emitter, Manager};
 
@@ -256,72 +256,72 @@ enum Answer {
     Allowed,
     /// L'utilisateur a dit non : RustPorts se tait
     Refused,
-    /// Question restée sans réponse, ou que macOS n'a pas posée : RustPorts affiche ses propres bannières
-    Unavailable,
+    /// L'utilisateur n'a pas encore répondu à la question de macOS : RustPorts affiche ses propres bannières
+    Waiting,
 }
 static ANSWER: Mutex<Option<Answer>> = Mutex::new(None);
 pub fn notifications_blocked() -> bool {
     *ANSWER.lock().unwrap_or_else(|e| e.into_inner()) == Some(Answer::Refused)
 }
-fn note(answer: Answer, why: &str) {
+fn note(answer: Answer) {
     if ANSWER.lock().unwrap_or_else(|e| e.into_inner()).replace(answer) != Some(answer) {
-        log::write(&format!("notifications {}{why}", match answer {
-            Answer::Allowed => "autorisées",
-            Answer::Refused => "refusées",
-            Answer::Unavailable => "indisponibles, remplacées par des bannières",
-        }));
+        log::write(match answer {
+            Answer::Allowed => "notifications autorisées",
+            Answer::Refused => "notifications refusées",
+            Answer::Waiting => "notifications en attente d'une réponse : bannières de RustPorts",
+        });
         if let Some(app) = APP.get() {
             let _ = app.emit("notify-blocked", answer == Answer::Refused); // les réglages disent où les autoriser
         }
     }
 }
-/// Suite donnée une fois la réponse connue, sur un fil choisi par macOS. La première fois, il pose la question à l'utilisateur
+/// Tant que l'utilisateur n'a pas répondu, macOS dit « refusé », comme s'il avait dit non : on retient donc qu'il a répondu
+fn replied() -> bool {
+    NSUserDefaults::standardUserDefaults().boolForKey(&NSString::from_str("NotificationsAnswered"))
+}
+/// Suite donnée selon les Réglages de macOS, sur un fil qu'il choisit. La première fois, il pose la question à l'utilisateur
 fn ask(then: impl Fn(Answer) + Send + Sync + 'static) {
     let Some(c) = center() else { return };
-    let then = Arc::new(then);
-    // Question déjà restée sans réponse : ne pas la reposer à chaque branchement, voir seulement si les Réglages ont changé
-    if *ANSWER.lock().unwrap_or_else(|e| e.into_inner()) == Some(Answer::Unavailable) {
-        return look(&c, String::new(), then);
-    }
-    let answered = block2::RcBlock::new(move |granted: Bool, error: *mut NSError| {
-        if granted.as_bool() {
-            note(Answer::Allowed, "");
-            return then(Answer::Allowed);
-        }
-        let why = unsafe { error.as_ref() }.map(|e| format!(" ({} {})", e.domain(), e.code())).unwrap_or_default();
-        if let Some(c) = center() {
-            look(&c, why, then.clone());
-        }
-    });
-    c.requestAuthorizationWithOptions_completionHandler(UNAuthorizationOptions::Alert | UNAuthorizationOptions::Sound, &answered);
-}
-/// Réponse d'après les Réglages de macOS
-fn look(c: &UNUserNotificationCenter, why: String, then: Arc<impl Fn(Answer) + Send + Sync + 'static>) {
-    let status = block2::RcBlock::new(move |s: NonNull<UNNotificationSettings>| {
+    let settings = block2::RcBlock::new(move |s: NonNull<UNNotificationSettings>| {
         let answer = match unsafe { s.as_ref() }.authorizationStatus() {
-            UNAuthorizationStatus::NotDetermined => Answer::Unavailable,
-            UNAuthorizationStatus::Denied => Answer::Refused,
+            UNAuthorizationStatus::NotDetermined => {
+                question();
+                Answer::Waiting
+            }
+            UNAuthorizationStatus::Denied if replied() => Answer::Refused,
+            UNAuthorizationStatus::Denied => Answer::Waiting,
             _ => Answer::Allowed,
         };
-        note(answer, &why);
+        note(answer);
         then(answer);
     });
-    c.getNotificationSettingsWithCompletionHandler(&status);
+    c.getNotificationSettingsWithCompletionHandler(&settings);
+}
+fn question() {
+    let Some(c) = center() else { return };
+    let asked = Instant::now();
+    let reply = block2::RcBlock::new(move |granted: Bool, _: *mut NSError| {
+        // Une réponse immédiate n'est pas celle de l'utilisateur : macOS a refusé de poser la question
+        if granted.as_bool() || asked.elapsed() > Duration::from_millis(800) {
+            NSUserDefaults::standardUserDefaults().setBool_forKey(true, &NSString::from_str("NotificationsAnswered"));
+            note(if granted.as_bool() { Answer::Allowed } else { Answer::Refused });
+        }
+    });
+    c.requestAuthorizationWithOptions_completionHandler(UNAuthorizationOptions::Alert | UNAuthorizationOptions::Sound, &reply);
 }
 /// Question posée à la première ouverture de la fenêtre, quand l'utilisateur est devant : posée au premier branchement, elle
-/// passerait inaperçue, et rien ne serait affiché tant qu'il n'y a pas répondu
+/// passerait inaperçue
 pub fn ask_to_notify() {
     static ONCE: Once = Once::new();
     ONCE.call_once(|| ask(|_| {}));
 }
 pub fn notify(app: &AppHandle, title: &str, body: &str) {
-    let (app, title, body, asked) = (app.clone(), title.to_string(), body.to_string(), Instant::now());
+    let (app, title, body) = (app.clone(), title.to_string(), body.to_string());
     ask(move |answer| {
-        // La réponse a pu tarder : ce qui date n'intéresse plus
-        if answer == Answer::Refused || asked.elapsed() > Duration::from_secs(60) {
+        if answer == Answer::Refused {
             return;
         }
-        if answer == Answer::Unavailable {
+        if answer == Answer::Waiting {
             let (handle, title, body) = (app.clone(), title.clone(), body.clone());
             let _ = app.run_on_main_thread(move || {
                 DELEGATE.with_borrow(|d| {

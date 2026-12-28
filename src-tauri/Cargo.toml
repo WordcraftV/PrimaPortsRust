@@ -34,7 +34,7 @@ tauri-plugin-notification = "2"
 libc = "0.2"
 block2 = "0.6"
 objc2 = "0.6"
-objc2-foundation = { version = "0.3", default-features = false, features = ["std", "block2", "NSArray", "NSBundle", "NSData", "NSError", "NSGeometry", "NSLocale", "NSString", "NSURL", "NSUUID"] }
+objc2-foundation = { version = "0.3", default-features = false, features = ["std", "block2", "NSArray", "NSBundle", "NSData", "NSError", "NSGeometry", "NSLocale", "NSString", "NSURL", "NSUUID", "NSUserDefaults"] }
 objc2-app-kit = { version = "0.3", default-features = false, features = ["std", "NSApplication", "NSButton", "NSClickGestureRecognizer", "NSColor", "NSControl", "NSFont", "NSGestureRecognizer", "NSGraphics", "NSImage", "NSImageView", "NSPanel", "NSResponder", "NSScreen", "NSTextField", "NSView", "NSVisualEffectView", "NSWindow"] }
 objc2-user-notifications = { version = "0.3", default-features = false, features = ["std", "block2", "bitflags", "UNNotification", "UNNotificationContent", "UNNotificationRequest", "UNNotificationResponse", "UNNotificationSettings", "UNNotificationSound", "UNNotificationTrigger", "UNUserNotificationCenter"] }
 

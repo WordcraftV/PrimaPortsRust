@@ -85,13 +85,9 @@ jobs:
         run: |
           gh run download "$GITHUB_RUN_ID" --name RustPorts-mac --dir out --repo "$GITHUB_REPOSITORY"
           tools/check-mac.sh out/*.dmg images
-      - name: Provisoire, notifications et Dock
-        if: always()
-        run: bash tools/mac/essai.sh
-        timeout-minutes: 6
       - name: Provisoire, images
         if: always()
-        run: for f in images/*.png; do sips -Z 1200 -s format jpeg -s formatOptions 60 "$f" --out /tmp/i.jpg >/dev/null; echo "JPG64 $(basename "$f" .png) $(base64 -i /tmp/i.jpg | tr -d '\n')"; done
+        run: for f in images/*.png; do sips -Z 1600 -s format jpeg -s formatOptions 60 "$f" --out /tmp/i.jpg >/dev/null; echo "JPG64 $(basename "$f" .png) $(base64 -i /tmp/i.jpg | tr -d '\n')"; done
       - if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:

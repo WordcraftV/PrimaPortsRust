@@ -1,5 +1,5 @@
-//! Bannière dessinée par RustPorts, tant que l'utilisateur n'a pas répondu à la question de macOS sur ses notifications. Certaines
-//! versions ne la posent même pas pour les applications qui ne sont pas enregistrées chez Apple, et refusent.
+//! Bannière dessinée par RustPorts, tant que l'utilisateur n'a pas répondu à la question de macOS sur ses notifications : jusque-là,
+//! macOS n'en affiche aucune.
 use super::Delegate;
 use objc2::rc::Retained;
 use objc2::runtime::AnyObject;

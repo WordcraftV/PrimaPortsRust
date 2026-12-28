@@ -64,20 +64,17 @@ grep -q "collecte" "$data"/*.log && ok "collecte au journal : $(grep -h collecte
 step "Fermeture"
 ui 'click button 1 of window 1' >/dev/null
 until_ok 6 no_window && ok "la fenêtre se ferme" || no "la fenêtre reste ouverte"
-if grep -q "notifications indisponibles" "$data"/*.log; then
-  until_ok 5 banner && ok "macOS refuse les notifications : bannière de RustPorts" || no "ni notification, ni bannière"
-else
-  sleep 1; echo "  $(grep -ho 'notifications .*' "$data"/*.log | tail -1)"
-fi
+# Personne ne répond à la question de macOS sur les notifications : RustPorts affiche sa propre bannière
+until_ok 5 banner && ok "bannière « toujours ouvert »" || no "pas de bannière : $(grep -ho 'notifications .*' "$data"/*.log | tail -1)"
 photo 3-notification
 check "RustPorts continue" running
 until_ok 6 not_in_dock && ok "plus dans le Dock" || no "encore dans le Dock"
 [[ "$(front)" != *RustPorts* ]] && ok "une autre application a repris la main" || no "RustPorts garde la main sans fenêtre"
 sleep 34
 [ "$(engine)" = 0 ] && ok "moteur web arrêté" || no "moteur web encore là"
-before=$(ps -o time= -p "$(pgrep -x RustPorts)"); sleep 10; after=$(ps -o time= -p "$(pgrep -x RustPorts)")
-echo "  mémoire : $(memory) · calcul : $before → $after en 10 s"
-[ "$before" = "$after" ] && ok "aucun calcul" || no "RustPorts calcule fenêtre fermée"
+used() { ps -o time= -p "$(pgrep -x RustPorts)"; }
+idle() { local before after; before=$(used); sleep 10; after=$(used); echo "  mémoire : $(memory) · calcul : $before → $after en 10 s"; [ "$before" = "$after" ]; }
+if idle || idle; then ok "aucun calcul"; else no "RustPorts calcule fenêtre fermée"; fi   # deux fois : macOS finit parfois de ranger la fenêtre
 
 step "Écran branché puis débranché, fenêtre fermée"
 /tmp/ecran 9 & virtual=$!
