@@ -697,6 +697,7 @@ async function load() {
     beat();
     syncLoginItem();
     applyLang();
+    state.notifyBlocked = !!s.notifyBlocked;
     if (s.misplaced) toast(L.t('mac.misplaced'), L.t('mac.misplacedBody'), 'usb', true, 14000);
     // Laisse la fenêtre s'ajuster à la hauteur réelle du contenu (premier lancement)
     requestAnimationFrame(() => api.reportContentHeight(Math.ceil(document.querySelector('.page').getBoundingClientRect().bottom)));
@@ -757,6 +758,7 @@ document.addEventListener('visibilitychange', wake);
 api.onMinimized?.(on => { minimized = on; wake(); });
 api.onFullscreen?.(on => document.documentElement.classList.toggle('fullscreen', on));
 api.onSettings?.(() => openPanel('general'));
+api.onNotifyBlocked?.(on => { state.notifyBlocked = on; if (panel.open) renderPanel(); });
 
 // ------------------------------------------------------------------ exports
 const sorted = s => s.devices.slice().sort((a, b) => ORDER.indexOf(a.category) - ORDER.indexOf(b.category) || L.deviceName(a).localeCompare(L.deviceName(b), L.locale));
@@ -1192,7 +1194,7 @@ function settingsBody() {
   return `
       <section class="sp-section"><h3>${esc(t('set.notif'))}</h3>
         <div class="sw-list">
-          ${sw(p.notify, t('set.notify'), t('set.notify.d'), 'data-pref="notify"')}
+          ${sw(p.notify, t('set.notify'), t(p.notify && state.notifyBlocked ? 'mac.notifyBlocked' : 'set.notify.d'), 'data-pref="notify"')}
           ${sw(p.notifyPlug, t('set.notifyPlug'), '', `data-pref="notifyPlug" ${p.notify ? '' : 'disabled'}`)}
           ${sw(p.notifyAdvice, t('set.notifyAdvice'), '', `data-pref="notifyAdvice" ${p.notify && p.advice ? '' : 'disabled'}`)}
         </div>

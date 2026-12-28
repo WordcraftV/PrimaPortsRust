@@ -11,3 +11,14 @@ mod imp;
 mod imp;
 
 pub use imp::*;
+
+/// Lancé sans avoir été rangé dans Applications : n'existe que sur Mac
+#[cfg(not(target_os = "macos"))]
+pub fn misplaced() -> bool {
+    false
+}
+/// Notifications refusées par l'utilisateur ou par macOS, seul à demander un accord
+#[cfg(not(target_os = "macos"))]
+pub fn notifications_blocked() -> bool {
+    false
+}

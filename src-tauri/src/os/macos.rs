@@ -13,7 +13,7 @@ use rustports_core::{log, PRODUCT};
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, Once, OnceLock};
 use std::time::{Duration, Instant};
-use tauri::{ActivationPolicy, AppHandle, Manager};
+use tauri::{ActivationPolicy, AppHandle, Emitter, Manager};
 
 fn library() -> PathBuf {
     std::env::var_os("HOME").map(PathBuf::from).unwrap_or_else(std::env::temp_dir).join("Library")
@@ -231,16 +231,22 @@ pub fn register_notifications(app: &AppHandle, _: &str) {
         std::mem::forget(delegate); // le centre ne le garde pas lui-même
     }
 }
+/// Réponse de l'utilisateur, dès qu'elle est connue
+static ANSWER: Mutex<Option<bool>> = Mutex::new(None);
+pub fn notifications_blocked() -> bool {
+    *ANSWER.lock().unwrap_or_else(|e| e.into_inner()) == Some(false)
+}
 /// Suite donnée une fois l'accord de l'utilisateur connu. La première fois, macOS le lui demande
 fn when_allowed(then: impl Fn() + 'static) {
     let Some(c) = center() else { return };
     let answer = block2::RcBlock::new(move |granted: Bool, error: *mut NSError| {
-        // Noté au journal quand la réponse change
-        static LAST: Mutex<Option<bool>> = Mutex::new(None);
         let ok = granted.as_bool();
-        if LAST.lock().unwrap_or_else(|e| e.into_inner()).replace(ok) != Some(ok) {
+        if ANSWER.lock().unwrap_or_else(|e| e.into_inner()).replace(ok) != Some(ok) {
             let why = unsafe { error.as_ref() }.map(|e| format!(" ({} {})", e.domain(), e.code())).unwrap_or_default();
             log::write(&format!("notifications {}{why}", if ok { "autorisées" } else { "refusées" }));
+            if let Some(app) = APP.get() {
+                let _ = app.emit("notify-blocked", !ok); // les réglages disent où les autoriser
+            }
         }
         if ok {
             then();

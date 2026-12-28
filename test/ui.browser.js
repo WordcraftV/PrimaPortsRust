@@ -222,6 +222,9 @@ if (TAURI) test('Mac : ses boutons de fenêtre, touche ⌘, prises placées d’
   await page.evaluate(() => window.__test.emit.settings());
   const settings = await page.locator('#stylePanel').innerText();
   assert.match(settings, /Lancer à l’ouverture de session/);
+  assert.match(settings, /Quand la fenêtre est cachée/);
+  await page.evaluate(() => window.__test.emit['notify-blocked'](true));   // notifications refusées dans macOS
+  assert.match(await page.locator('#stylePanel').innerText(), /Bloquées par macOS\. Autorisez RustPorts dans Réglages Système → Notifications/);
   assert.match(settings, /⌥⌘P\s+⇧⌘P\s+⌥⇧P/);
   assert.ok(!/Windows|\bPC\b/.test(settings), settings);
   page.done();

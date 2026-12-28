@@ -50,16 +50,10 @@ pub async fn get_state(app: AppHandle, s: State<'_, SharedState>) -> Res<Value> 
         "os": rustports_core::OS.to_lowercase(),
         // Bureau qui réserve les raccourcis à ses propres réglages (Wayland) : la commande à y associer
         "shortcutCommand": os::shortcut_command(),
-        // Mac : lancé sans avoir été rangé dans Applications
-        "misplaced": misplaced(),
+        // Mac : lancé sans avoir été rangé dans Applications ; notifications refusées
+        "misplaced": os::misplaced(),
+        "notifyBlocked": os::notifications_blocked(),
     }))
-}
-
-fn misplaced() -> bool {
-    #[cfg(target_os = "macos")]
-    return os::misplaced();
-    #[cfg(not(target_os = "macos"))]
-    false
 }
 
 #[tauri::command]

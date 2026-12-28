@@ -30,6 +30,7 @@
     windowAction: action => invoke('window_action', { action }).catch(() => {}),
     onMinimized: cb => { T.event.listen('minimized', e => cb(!!e.payload)); },
     onFullscreen: cb => { T.event.listen('fullscreen', e => cb(!!e.payload)); },
+    onNotifyBlocked: cb => { T.event.listen('notify-blocked', e => cb(!!e.payload)); },
     onSettings: cb => { T.event.listen('settings', () => cb()); },
     diagnosticLog: () => invoke('diagnostic_log'),
     quit: () => invoke('quit'),
