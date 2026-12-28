@@ -18,6 +18,12 @@ path = "src/bin/collect.rs"
 libc = "0.2"
 zbus = "5"
 
+# Mac : appels au système, et CoreWLAN pour le signal Wi‑Fi (mêmes versions que Tauri, qui les emploie déjà)
+[target.'cfg(target_os = "macos")'.dependencies]
+libc = "0.2"
+objc2 = "0.6"
+objc2-foundation = { version = "0.3", default-features = false, features = ["std", "NSArray", "NSString"] }
+
 [target.'cfg(windows)'.dependencies.windows-sys]
 version = "0.61"
 features = [

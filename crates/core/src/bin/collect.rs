@@ -3,7 +3,7 @@
 //!   rustports-collect --raw      sortie brute du collecteur
 //!   rustports-collect --bench N  durée de N collectes (médiane, en millisecondes)
 //!   rustports-collect --watch    une ligne par changement signalé par le système (contrôles automatiques)
-#[cfg(any(windows, target_os = "linux"))]
+#[cfg(any(windows, target_os = "linux", target_os = "macos"))]
 fn main() {
     let args: Vec<String> = std::env::args().collect();
     if let Some(i) = args.iter().position(|a| a == "--bench") {
@@ -37,8 +37,8 @@ fn main() {
     println!("{}", serde_json::to_string_pretty(&s).unwrap());
 }
 
-#[cfg(not(any(windows, target_os = "linux")))]
+#[cfg(not(any(windows, target_os = "linux", target_os = "macos")))]
 fn main() {
-    eprintln!("rustports-collect ne fonctionne que sous Windows et Linux.");
+    eprintln!("rustports-collect ne fonctionne que sous Windows, Linux et macOS.");
     std::process::exit(2);
 }

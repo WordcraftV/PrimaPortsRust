@@ -40,7 +40,7 @@ pub struct Device {
     /// Écran : sortie vidéo du PC qui le porte (empreinte de la carte graphique et du connecteur)
     #[serde(skip_serializing_if = "Option::is_none")]
     pub output: Option<String>,
-    /// Écran : prise USB‑C qui porte l'image, quand le système le dit (Linux ; Windows ne le dit jamais)
+    /// Écran : prise USB‑C qui porte l'image, quand le système le dit (Linux, Mac ; Windows ne le dit jamais)
     #[serde(skip)]
     pub port_seen: Option<String>,
 }
@@ -126,6 +126,11 @@ pub struct Port {
     pub display: Option<String>,
     /// Puissance maximale demandée par ce qui y est branché
     pub watts: Option<f64>,
+    /// Prise Thunderbolt ou USB4, et endroit où elle se trouve (« left-back ») : seul un Mac le dit
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub thunderbolt: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub place: Option<String>,
 }
 
 impl Port {
@@ -149,6 +154,9 @@ pub struct Power {
     pub charge_w: Option<f64>,
     /// Consommation totale du PC (mesurable sur batterie uniquement)
     pub draw_w: Option<f64>,
+    /// Consommation totale mesurée à l'instant, même sur secteur (Mac à puce Apple)
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub load_w: Option<f64>,
     /// Énergie qui sort de la batterie alors que le PC est branché : le chargeur ne suffit pas
     #[serde(skip_serializing_if = "Option::is_none")]
     pub drain_w: Option<f64>,
@@ -163,7 +171,7 @@ pub struct Power {
     pub cycles: Option<u32>,
     /// Somme des puissances maximales déclarées par les appareils USB
     pub usb_w: f64,
-    /// Puissance que le chargeur USB‑C annonce, et prise qui alimente le PC (Linux)
+    /// Puissance que le chargeur annonce, et prise qui alimente le PC (Linux, Mac)
     #[serde(skip_serializing_if = "Option::is_none")]
     pub charger_seen_w: Option<f64>,
     #[serde(skip_serializing_if = "Option::is_none")]

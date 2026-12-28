@@ -1,4 +1,4 @@
-//! Fabricants, familles d'appareils et petits outils de texte, communs à Windows et à Linux.
+//! Fabricants, familles d'appareils et petits outils de texte, communs à tous les systèmes.
 
 /// Fabricant d'un identifiant USB (« 046D »), pour les plus courants
 pub fn vendor_name(vid: &str) -> Option<&'static str> {
@@ -14,6 +14,31 @@ pub fn vendor_name(vid: &str) -> Option<&'static str> {
         "0A12" => "CSR", "2357" => "TP-Link", "0846" => "Netgear", "2001" => "D-Link", "0B95" => "ASIX", "1A86" => "QinHeng",
         _ => return None,
     })
+}
+
+/// Texte venu d'un appareil : sur une ligne, sans caractère de commande, d'une longueur raisonnable
+pub fn clean(text: &str) -> String {
+    let flat: String = text.chars().map(|c| if c.is_control() { ' ' } else { c }).take(256).collect();
+    flat.split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
+/// Clé de tri qui compte les nombres : « port2 » avant « port10 »
+pub fn natural(name: &str) -> Vec<(String, u64)> {
+    let mut out = vec![(String::new(), 0u64)];
+    let mut digits = false;
+    for c in name.chars() {
+        if let Some(d) = c.to_digit(10) {
+            let n = &mut out.last_mut().unwrap().1;
+            *n = n.saturating_mul(10).saturating_add(d as u64);
+            digits = true;
+        } else {
+            if std::mem::take(&mut digits) {
+                out.push((String::new(), 0));
+            }
+            out.last_mut().unwrap().0.push(c);
+        }
+    }
+    out
 }
 
 pub fn starts_with_ci(s: &str, prefix: &str) -> bool {
@@ -149,6 +174,15 @@ pub fn fingerprint(text: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn ordre_naturel_et_textes_propres() {
+        let mut v = vec!["usb10", "usb2", "1-10", "1-9", "1-9.2", "1-9.10"];
+        v.sort_by_key(|n| natural(n));
+        assert_eq!(v, ["1-9", "1-9.2", "1-9.10", "1-10", "usb2", "usb10"]);
+        assert_eq!(clean("  Clé\u{1b}[31m\nUSB \u{0}"), "Clé [31m USB");
+        assert_eq!(clean(&"x".repeat(5000)).len(), 256);
+    }
 
     #[test]
     fn familles_bluetooth() {
