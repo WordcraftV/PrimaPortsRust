@@ -85,7 +85,7 @@ impl Collector {
         let id = |d: &Usb| self.ids[&d.id].clone();
 
         // ------------------------------------------------------------ prises du Mac
-        let (mut ports, lane_port, socket_port) = find_ports(&usb, &sockets);
+        let (mut ports, lane_port, socket_port) = find_ports(&usb, &sockets, read.computer.model.starts_with("MacBook"));
         // Station Thunderbolt : la prise qui la porte, ou son contrôleur USB à part
         let dock_id = |x: &thunderbolt::Router| format!("DOCK:TB:{}", fingerprint(&format!("{}|{}|{:?}|{}", x.maker, x.model, x.socket, x.depth)));
         let port_of_number = |n: i64| sockets.iter().position(|s| s.kind == Kind::UsbC && s.number == n).and_then(|i| socket_port[i]);
@@ -444,7 +444,7 @@ fn scrub(v: Value, keep: &dyn Fn(&str) -> bool) -> Value {
 
 /// Prises du Mac : celles que macOS nomme (puces Apple), puis les voies USB qui n'appartiennent à aucune d'elles.
 /// Renvoie aussi la prise de chaque voie, et celle de chaque prise physique.
-fn find_ports(usb: &Topology, sockets: &[Socket]) -> (Vec<Port>, HashMap<u64, usize>, Vec<Option<usize>>) {
+fn find_ports(usb: &Topology, sockets: &[Socket], macbook: bool) -> (Vec<Port>, HashMap<u64, usize>, Vec<Option<usize>>) {
     let (mut ports, mut lane_port, mut socket_port): (Vec<Port>, HashMap<u64, usize>, Vec<Option<usize>>) = (Vec::new(), HashMap::new(), vec![None; sockets.len()]);
     for (i, s) in sockets.iter().enumerate() {
         let kind = match s.kind {
@@ -478,7 +478,8 @@ fn find_ports(usb: &Topology, sockets: &[Socket]) -> (Vec<Port>, HashMap<u64, us
             None => alone.push(l),
         }
     }
-    // Voies sans prise nommée (Mac Intel, prises USB‑A des Mac de bureau) : montrées quand un appareil y est branché
+    // Voies sans prise nommée (Mac Intel, prises USB‑A des Mac de bureau) : montrées quand un appareil y est branché. Les Mac que
+    // macOS 13 accepte n'ont que des prises USB 3, et les portables que des USB‑C : l'appareil n'occupe parfois que la voie USB 2
     let used = |l: &usb::Lane| usb.devices.iter().find(|d| d.parent.is_none() && d.lane == Some(l.id) && (usb.is_external(d) || d.is_hub() && !d.built_in));
     for l in &alone {
         if lane_port.contains_key(&l.id) || used(l).is_none() {
@@ -486,7 +487,7 @@ fn find_ports(usb: &Topology, sockets: &[Socket]) -> (Vec<Port>, HashMap<u64, us
         }
         let pair = alone.iter().find(|o| o.id != l.id && o.controller == l.controller && o.usb3 != l.usb3 && !lane_port.contains_key(&o.id) && twins(usb, l, o));
         let of: Vec<&&usb::Lane> = std::iter::once(l).chain(pair).collect();
-        let kind = if of.iter().any(|l| l.connector == Connector::C) {
+        let kind = if macbook || of.iter().any(|l| l.connector == Connector::C) {
             "usb-c"
         } else if of.iter().any(|l| l.connector == Connector::A) {
             "usb-a"
@@ -496,7 +497,7 @@ fn find_ports(usb: &Topology, sockets: &[Socket]) -> (Vec<Port>, HashMap<u64, us
         of.iter().for_each(|l| {
             lane_port.insert(l.id, ports.len());
         });
-        ports.push(Port::new(of.iter().map(|l| format!("{:08x}", l.location)).collect::<Vec<_>>().join("+"), kind, of.iter().any(|l| l.usb3)));
+        ports.push(Port::new(of.iter().map(|l| format!("{:08x}", l.location)).collect::<Vec<_>>().join("+"), kind, true));
     }
     for (l, &p) in &lane_port {
         let speed = usb.devices.iter().filter(|d| d.lane == Some(*l)).map(|d| d.speed).fold(0.0, f64::max);

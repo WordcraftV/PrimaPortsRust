@@ -741,6 +741,9 @@ fn mac_intel() {
     assert_eq!((screen.connection.as_str(), screen.vendor.as_deref(), screen.port_type.as_deref(), screen.info_str("note")), ("dp", Some("DEL"), Some("usb-c"), Some("usbc-which")), "un Mac Intel ne dit pas la prise");
     assert!(screen.output.is_some(), "l'utilisateur peut l'indiquer");
     assert_eq!((find(&s, "usbTether").connection.as_str(), s.ports.len(), s.ports[0].kind.as_str()), ("usb-tether", 1, "usb-c"));
+    // Même si le micrologiciel ne dit rien de la prise : un MacBook n'a que de l'USB‑C
+    let mute = Reading { registry: photograph(&INTEL.replace("\"UsbConnector\" = 9\n", "\n")), ..r.clone() };
+    assert_eq!(collect(&mute).ports.iter().map(|p| (p.kind.as_str(), p.usb3)).collect::<Vec<_>>(), [("usb-c", true)]);
     let p = &s.power;
     assert_eq!((p.battery_percent, p.draw_w, p.remaining_minutes, p.health_percent, p.capacity_wh), (Some(55), Some(17.1), Some(168), Some(86), Some(87.1)));
 }
