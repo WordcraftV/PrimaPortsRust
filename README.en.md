@@ -111,7 +111,7 @@ sudo dnf install ./RustPorts-*.rpm
 
 **Requirements:** macOS 13 (Ventura) or later, Apple silicon or Intel. No administrator password is needed to use it.
 
-**Permissions:** macOS will ask whether RustPorts may send notifications. Some versions refuse them outright to apps that are not registered with Apple: RustPorts then shows its own banners. No permission is needed to see your devices.
+**Permissions:** macOS will ask whether RustPorts may send notifications. Until you answer, or if macOS does not ask, RustPorts shows its own banners. No permission is needed to see your devices.
 
 **Uninstalling:** quit RustPorts, then move it to the Trash. To erase your settings too, delete `RustPorts` in `~/Library/Application Support`, `io.github.wordcraftv.rustports` in `~/Library/WebKit` and `~/Library/Caches`, and `io.github.wordcraftv.rustports.plist` in `~/Library/LaunchAgents`.
 
